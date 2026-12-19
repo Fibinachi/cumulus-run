@@ -20,6 +20,12 @@ clock runs. The terrain is a procedural height field: a meandering coastline wit
 river cutting a valley, rolling hills with slope shading, rotated field patchwork with hedgerows, and
 a scattered tree line that culls by distance. Distance haze fades the far bands into the sky.
 
+Light is a real world state (`game/src/light.js`), not a fixed palette: sun elevation, azimuth and
+colour, ambient sky, ground bounce, haze colour and a broken cloud deck that shadows the ground. Sky,
+ground, sea, trees, runway paint and aircraft livery are all shaded from it, so the same world reads
+as a bright late morning, a low golden afternoon, or hills banded by cloud shadow. Four shots use
+four different times of day; no filters and no post-processing are involved.
+
 ## Run it
 
 ```sh
@@ -52,9 +58,9 @@ Real CDP renders of the real simulation, produced through the `?shot=` hook:
 - `screenshots/1-runway.jpg` — the cover: on the runway with threshold bars, the "09" designator,
   centreline dashes and aiming bars ahead, the departure gate ring over the far end, full panel and
   HUD reading altitude, speed and heading.
-- `screenshots/2-cruise.jpg` — mid gate run over the coastline, hills, field patchwork and trees,
-  with the next rings ahead.
-- `screenshots/3-gate.jpg` — close on an orange gate ring filling the forward view.
+- `screenshots/2-cruise.jpg` — mid gate run over the coastline at a low late-afternoon sun, the sea
+  carrying a warm glint band, hills and field patchwork behind, the next rings ahead.
+- `screenshots/3-gate.jpg` — closing on a gate ring while cloud shadow bands the hills below.
 - `screenshots/4-touchdown.jpg` — wheels down on the runway with the TOUCHDOWN banner and bonus.
 
 ## The `?shot=` hook
