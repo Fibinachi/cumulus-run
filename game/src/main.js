@@ -131,7 +131,8 @@ class Game {
     ctx.restore();
 
     // the aircraft itself, then the panel, then the HUD on top
-    drawAircraft(ctx, s, input.axis('rollLeft', 'rollRight'), this.t);
+    const anchor = project(cam, s.x, s.y, s.z);
+    drawAircraft(ctx, s, input.axis('rollLeft', 'rollRight'), this.t, anchor);
     drawPanel(ctx, s, this.t);
     hud.drawHud(ctx, s, this.mission, this.t);
     if (s.stalled) hud.drawStallWarning(ctx, this.t);

@@ -24,11 +24,12 @@ const OUTLINE = 'rgba(20,54,60,0.85)';
  * cowling go first, then the canopy and wing, then the fuselage running back toward the camera,
  * then the tailplane and finally the fin standing in front of everything at the bottom.
  */
-export function drawAircraft(ctx, s, aileron, t) {
+export function drawAircraft(ctx, s, aileron, t, anchor) {
   const tilt = clamp(s.roll, -1, 1);
   const bob = Math.sin(t * 1.9) * 1.2 - clamp(s.pitch, -1, 1) * 8;
-  const cx = 640 - tilt * 24;
-  const cy = 448 + bob;
+  // the sprite sits where the aircraft actually projects, so the runway line runs through it
+  const cx = (anchor ? clamp(anchor.x, 340, 940) : 640) - tilt * 14;
+  const cy = (anchor ? clamp(anchor.y + 128, 380, 480) : 448) + bob;
 
   ctx.save();
   ctx.translate(cx, cy);

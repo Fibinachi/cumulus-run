@@ -15,7 +15,7 @@ export function makeCamera() {
 // twitchy stick never snaps the horizon around.
 export function updateCamera(cam, s, dt) {
   const trail = 42;
-  const shoulder = 9;   // camera sits a little to the right of the aircraft's spine
+  const shoulder = 0;   // centred camera so the airframe sits on the centreline
   const tx = s.x - Math.sin(s.heading) * trail + Math.cos(s.heading) * shoulder;
   const tz = s.z - Math.cos(s.heading) * trail - Math.sin(s.heading) * shoulder;
   const k = clamp(dt * 4.2, 0, 1);
@@ -161,13 +161,10 @@ const TREE_RANGE = 620;
 export function paintTrees(ctx, cam) {
   const list = [];
   const r = Math.ceil(TREE_RANGE / TREE_CELL);
-  const cx = Math.round(cam.x / TREE_CELL);
-  const cz = Math.round(cam.z / TREE_CELL);
+  const cx = Math.round(cam.x / TREE_CELL), cz = Math.round(cam.z / TREE_CELL);
   for (let ix = cx - r; ix <= cx + r; ix++) {
     for (let iz = cz - r; iz <= cz + r + 6; iz++) {
-      const wx = ix * TREE_CELL, wz = iz * TREE_CELL;
-      const h = surfaceHeight(wx, wz);
-      const t = treeAt(wx, wz, h);
+      const t = treeAt(ix * TREE_CELL, iz * TREE_CELL, surfaceHeight(ix * TREE_CELL, iz * TREE_CELL));
       if (!t) continue;
       const p = project(cam, t.x, t.h, t.z);
       if (!p || p.d > TREE_RANGE) continue;
@@ -177,52 +174,39 @@ export function paintTrees(ctx, cam) {
     }
   }
   list.sort((m, n) => n.d - m.d);
+  // a triangle and a blob are all a tree needs at this scale: crown, lit face, shadow face
+  const tri = (x, y, w, h, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x - w, y + h);
+    ctx.closePath();
+    ctx.fill();
+  };
+  const blob = (x, y, rx, ry, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
   for (const p of list) {
     const s = clamp(p.s * p.size * 9, 1.4, 34);
-    const haze = smoothstep(120, TREE_RANGE, p.d);
-    const trunk = rgb(mix3([72, 62, 46], HAZE, haze * 0.72));
-    const crown = mix3([44, 96, 56], HAZE, haze * 0.72);
-    const lit = mix3([76, 138, 76], HAZE, haze * 0.72);
-    const shadow = mix3([30, 66, 42], HAZE, haze * 0.72);
+    const haze = smoothstep(120, TREE_RANGE, p.d) * 0.72;
+    const trunk = rgb(mix3([72, 62, 46], HAZE, haze));
+    const crown = mix3([44, 96, 56], HAZE, haze);
+    const lit = mix3([76, 138, 76], HAZE, haze);
+    const shade = mix3([28, 62, 40], HAZE, haze);
     ctx.fillStyle = trunk;
     ctx.fillRect(p.x - s * 0.11, p.y - s * 0.8, s * 0.22, s * 0.8);
     if (p.seed % 3 === 0) {
-      // round-crowned broadleaf
-      ctx.fillStyle = shadow;
-      ctx.beginPath();
-      ctx.ellipse(p.x + s * 0.16, p.y - s * 1.22, s * 0.66, s * 0.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = crown;
-      ctx.beginPath();
-      ctx.ellipse(p.x - s * 0.1, p.y - s * 1.35, s * 0.6, s * 0.56, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = lit;
-      ctx.beginPath();
-      ctx.ellipse(p.x - s * 0.2, p.y - s * 1.5, s * 0.34, s * 0.3, 0, 0, Math.PI * 2);
-      ctx.fill();
+      blob(p.x + s * 0.16, p.y - s * 1.22, s * 0.66, s * 0.6, rgb(shade));
+      blob(p.x - s * 0.1, p.y - s * 1.35, s * 0.6, s * 0.56, rgb(crown));
+      blob(p.x - s * 0.2, p.y - s * 1.5, s * 0.34, s * 0.3, rgb(lit));
     } else {
-      // conifer: two stacked cones with a lit face
-      ctx.fillStyle = crown;
-      ctx.beginPath();
-      ctx.moveTo(p.x - s * 0.5, p.y - s * 0.75);
-      ctx.lineTo(p.x, p.y - s * 2.15);
-      ctx.lineTo(p.x + s * 0.5, p.y - s * 0.75);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = lit;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y - s * 2.15);
-      ctx.lineTo(p.x + s * 0.5, p.y - s * 0.75);
-      ctx.lineTo(p.x + s * 0.08, p.y - s * 0.75);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = shadow;
-      ctx.beginPath();
-      ctx.moveTo(p.x - s * 0.5, p.y - s * 0.75);
-      ctx.lineTo(p.x - s * 0.02, p.y - s * 0.75);
-      ctx.lineTo(p.x, p.y - s * 1.9);
-      ctx.closePath();
-      ctx.fill();
+      tri(p.x, p.y - s * 2.15, s * 0.52, s * 1.4, rgb(crown));
+      tri(p.x + s * 0.2, p.y - s * 1.8, s * 0.26, s * 1.05, rgb(lit));
+      tri(p.x - s * 0.18, p.y - s * 1.7, s * 0.22, s * 0.98, rgb(shade));
     }
   }
 }
@@ -261,24 +245,26 @@ export function paintRunway(ctx, cam) {
   // edge lines
   block(-width / 2 + 1, z0, 0.9, z1 - z0, 'rgba(235,232,222,0.55)');
   block(width / 2 - 1.9, z0, 0.9, z1 - z0, 'rgba(235,232,222,0.55)');
-  // threshold piano keys
+  // threshold piano keys at both ends, the classic pair of markings
   for (let i = 0; i < 9; i++) {
     if (i === 4) continue;
-    const off = -width / 2 + 5 + i * ((width - 10) / 9);
-    block(off, z0 + 5, 2.4, 13, '#e9e6dc');
+    const off = -width / 2 + 6.5 + i * ((width - 13) / 9);
+    block(off, z0 + 5, 2.6, 13, '#e9e6dc');
   }
   // centreline dashes
   for (let z = z0 + 34; z < z1 - 20; z += 32) block(-1.2, z, 2.4, 17, '#eceae0');
   // runway designators, drawn as seven-segment strokes so they need no font. The strip runs
   // north, so the near end is 36 and the far end (landing the other way) is 18.
   const SEG = {
-    0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd',
-    6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
+    0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc',
+    5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
   };
-  // `flip` turns the glyph so it reads the way a pilot rolling down the strip sees it
-  const digit = (n, ox, oz, w, h, t, shade, flip) => {
+  // seven-segment strokes, laid so a pilot rolling down the strip reads them upright
+  // glyphs are laid with their top edge at the near end of the block, so a pilot rolling north
+  // (and the chase camera behind them) sees upright digits
+  const digit = (n, ox, oz, w, h, t, shade) => {
     const on = SEG[n];
-    const bar = (bx, bz, bw, bl) => block(ox + bx, oz + (flip ? h - bz - bl : bz), bw, bl, shade);
+    const bar = (bx, bz, bw, bl) => block(ox + bx, oz + h - bz - bl, bw, bl, shade);
     if (on.includes('a')) bar(w * 0.18, 0, w * 0.64, t);
     if (on.includes('b')) bar(w - t, t * 0.6, t, h * 0.42);
     if (on.includes('c')) bar(w - t, h * 0.52, t, h * 0.42);
@@ -288,14 +274,14 @@ export function paintRunway(ctx, cam) {
     if (on.includes('g')) bar(w * 0.18, h * 0.5 - t * 0.5, w * 0.64, t);
   };
   const designator = (a, b, dz, shade) => {
-    digit(a, -15, dz, 12, 24, 3.2, shade, false);
-    digit(b, 0, dz, 12, 24, 3.2, shade, false);
+    digit(a, -15, dz, 12, 24, 3.2, shade);
+    digit(b, 0, dz, 12, 24, 3.2, shade);
   };
-  designator(3, 6, z0 + 62, '#f2efe4');
+  designator(3, 6, z0 + 180, '#f2efe4');
   designator(1, 8, z1 - 40, '#e8e5da');
   // the two heavy aiming point bars a third of the way down, the classic visual reference
-  block(-8.5, z0 + 152, 6.5, 30, '#f2efe4');
-  block(2, z0 + 152, 6.5, 30, '#f2efe4');
+  block(-8.5, z0 + 262, 6.5, 30, '#f2efe4');
+  block(2, z0 + 262, 6.5, 30, '#f2efe4');
   // touchdown zebras past the numbers
   for (let i = 0; i < 5; i++) {
     const off = -width / 2 + 6 + i * 6.2;
@@ -303,20 +289,15 @@ export function paintRunway(ctx, cam) {
     block(off, z0 + 64, 3.2, 9, '#e8e5da');
   }
   // lamps: three ranks of approach lights off the near end, then edge lights down both sides
-  const lamp = (lx, lz, y, size, halo) => {
+  const lamp = (lx, lz, y, size, bright) => {
     const p = project(cam, lx, y, lz);
     if (!p || p.d > 760) return;
     const r = clamp(p.s * size, 0.5, 2.4);
-    if (halo && p.d < 380) {
-      const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.4);
-      glow.addColorStop(0, 'rgba(255,244,206,0.5)');
-      glow.addColorStop(1, 'rgba(255,230,170,0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r * 3.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = halo ? '#fff2c8' : 'rgba(255,238,200,0.85)';
+    ctx.fillStyle = bright ? 'rgba(255,244,206,0.22)' : 'rgba(255,238,200,0.12)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = bright ? '#fff2c8' : 'rgba(255,238,200,0.85)';
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -367,16 +348,6 @@ export function paintGates(ctx, cam, gates, t) {
     ctx.arc(p.x, p.y, r - band * 0.32, Math.PI * 0.15, Math.PI * 0.85);
     ctx.stroke();
     ctx.globalAlpha = 1;
-    // a ring of posts and a floating label
-    ctx.strokeStyle = 'rgba(255,190,120,' + (alpha * 0.6) + ')';
-    ctx.lineWidth = Math.max(1, band * 0.18);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(p.x + Math.cos(a) * (r + band * 0.8), p.y + Math.sin(a) * (r + band * 0.8));
-      ctx.lineTo(p.x + Math.cos(a) * (r + band * 1.5), p.y + Math.sin(a) * (r + band * 1.5));
-      ctx.stroke();
-    }
     if (p.d < 900) {
       ctx.fillStyle = 'rgba(20,26,32,' + (alpha * 0.55) + ')';
       const label = g.passed ? 'CLEARED' : 'GATE ' + (gates.indexOf(g) + 1);

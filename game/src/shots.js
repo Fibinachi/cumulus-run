@@ -43,8 +43,8 @@ export function autopilot(game) {
 export function snapCamera(game) {
   const s = game.plane;
   const cam = game.camera;
-  cam.x = s.x - Math.sin(s.heading) * 42 + Math.cos(s.heading) * 9;
-  cam.z = s.z - Math.cos(s.heading) * 42 - Math.sin(s.heading) * 9;
+  cam.x = s.x - Math.sin(s.heading) * 42;
+  cam.z = s.z - Math.cos(s.heading) * 42;
   cam.y = s.y + 13;
   cam.heading = s.heading;
   cam.roll = s.roll * 0.55;
@@ -71,7 +71,7 @@ export const SHOT_GOALS = {
     snapCamera(game);
     // a short blast down the strip: the frame is taken as she rotates and the gate fills the view
     game.holdSpeed = 96;
-    flyUntil(game, 1.0);
+    flyUntil(game, 0.5);
   },
 
   // cruising along the coast, first gate cleared, the rest of the run ahead
@@ -84,7 +84,7 @@ export const SHOT_GOALS = {
     });
     game.holdSpeed = 104;
     snapCamera(game);
-    flyUntil(game, 1.0);
+    flyUntil(game, 0.5);
   },
 
   // closing on the second gate, ring filling the view ahead
