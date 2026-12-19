@@ -269,49 +269,41 @@ function compassStrip(ctx, s, x, y, w, h) {
   ctx.fillText(pad3(headingDeg) + '°', x + w / 2, y + 16);
 }
 
-function fuelGauge(ctx, s, x, y, w, h) {
+/** A framed horizontal bar with a caption and a percentage. Used for fuel and for throttle. */
+function barGauge(ctx, x, y, w, h, label, fraction, stops, valueText, valueColour) {
   ctx.fillStyle = '#0d151c';
   ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = 'rgba(110,150,170,0.5)';
   ctx.strokeRect(x, y, w, h);
-  const f = clamp(s.fuel / 100, 0, 1);
-  const grad = ctx.createLinearGradient(x, y, x + w, y);
-  grad.addColorStop(0, '#d8442f');
-  grad.addColorStop(0.35, '#e9a63a');
-  grad.addColorStop(1, '#69c07a');
-  ctx.fillStyle = grad;
-  ctx.fillRect(x + 3, y + 3, (w - 6) * f, h - 6);
-  ctx.fillStyle = 'rgba(10,16,22,0.7)';
-  for (let k = 1; k < 8; k++) ctx.fillRect(x + 3 + ((w - 6) * k) / 8, y + 3, 1.5, h - 6);
-  ctx.fillStyle = COLORS.dim;
-  ctx.font = 'bold 9px Helvetica, Arial, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('FUEL', x, y - 4);
-  ctx.fillStyle = f < 22 ? COLORS.red : COLORS.ink;
-  ctx.textAlign = 'right';
-  ctx.fillText(Math.round(s.fuel) + '%', x + w, y - 4);
-}
-
-function throttleBar(ctx, s, x, y, w, h) {
-  ctx.fillStyle = '#0d151c';
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgba(110,150,170,0.5)';
-  ctx.strokeRect(x, y, w, h);
-  const t = clamp(s.throttle, 0, 1);
   ctx.fillStyle = '#1f2c38';
   ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
   const g = ctx.createLinearGradient(x, y, x + w, y);
-  g.addColorStop(0, '#4d8a72');
-  g.addColorStop(1, '#9fe0a8');
+  for (const [at, c] of stops) g.addColorStop(at, c);
   ctx.fillStyle = g;
-  ctx.fillRect(x + 3, y + 3, (w - 6) * t, h - 6);
+  ctx.fillRect(x + 3, y + 3, (w - 6) * clamp(fraction, 0, 1), h - 6);
   ctx.fillStyle = COLORS.dim;
   ctx.font = 'bold 9px Helvetica, Arial, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('THROTTLE', x, y - 4);
-  ctx.fillStyle = COLORS.ink;
+  ctx.fillText(label, x, y - 4);
+  ctx.fillStyle = valueColour;
   ctx.textAlign = 'right';
-  ctx.fillText(Math.round(t * 100) + '%', x + w, y - 4);
+  ctx.fillText(valueText, x + w, y - 4);
+}
+
+function fuelGauge(ctx, s, x, y, w, h) {
+  const f = clamp(s.fuel / 100, 0, 1);
+  barGauge(ctx, x, y, w, h, 'FUEL', f,
+    [[0, '#d8442f'], [0.35, '#e9a63a'], [1, '#69c07a']],
+    Math.round(s.fuel) + '%', f < 0.22 ? COLORS.red : COLORS.ink);
+  // tank division marks over the fill
+  ctx.fillStyle = 'rgba(10,16,22,0.7)';
+  for (let k = 1; k < 8; k++) ctx.fillRect(x + 3 + ((w - 6) * k) / 8, y + 3, 1.5, h - 6);
+}
+
+function throttleBar(ctx, s, x, y, w, h) {
+  const t = clamp(s.throttle, 0, 1);
+  barGauge(ctx, x, y, w, h, 'THROTTLE', t,
+    [[0, '#4d8a72'], [1, '#9fe0a8']], Math.round(t * 100) + '%', COLORS.ink);
 }
 
 function annunciators(ctx, s, x, y) {
@@ -365,23 +357,22 @@ export function drawPanel(ctx, s, t, l) {
   horizon(ctx, s, 244, cy, 60);
   altimeter(ctx, s, 384, cy, 58);
   verticalSpeed(ctx, s, 462, cy, 54);
-  // heading strip and readouts over on the right
   compassStrip(ctx, s, 540, top + 20, 300, 40);
   fuelGauge(ctx, s, 540, top + 84, 300, 16);
   throttleBar(ctx, s, 540, top + 118, 300, 16);
   annunciators(ctx, s, 872, top + 22);
 
   // right-hand stack: mission name, score, time
+  const stack = [
+    ['CUMULUS RUN  ·  G-CRUN', 'bold 10px Helvetica, Arial, sans-serif', COLORS.dim, 62],
+    [s.missionName || '', 'bold 15px Helvetica, Arial, sans-serif', COLORS.ink, 84],
+    ['SCORE ' + String(Math.round(s.score || 0)).padStart(4, '0'), 'bold 11px Menlo, monospace', COLORS.amber, 104],
+    ['TIME  ' + (s.clock || '00:00'), 'bold 11px Menlo, monospace', COLORS.dim, 120],
+  ];
   ctx.textAlign = 'left';
-  ctx.fillStyle = COLORS.dim;
-  ctx.font = 'bold 10px Helvetica, Arial, sans-serif';
-  ctx.fillText('CUMULUS RUN  ·  G-CRUN', 872, top + 62);
-  ctx.fillStyle = COLORS.ink;
-  ctx.font = 'bold 15px Helvetica, Arial, sans-serif';
-  ctx.fillText(s.missionName || '', 872, top + 84);
-  ctx.font = 'bold 11px Menlo, monospace';
-  ctx.fillStyle = COLORS.amber;
-  ctx.fillText('SCORE ' + String(Math.round(s.score || 0)).padStart(4, '0'), 872, top + 104);
-  ctx.fillStyle = COLORS.dim;
-  ctx.fillText('TIME  ' + (s.clock || '00:00'), 872, top + 120);
+  for (const [text, font, colour, dy] of stack) {
+    ctx.font = font;
+    ctx.fillStyle = colour;
+    ctx.fillText(text, 872, top + dy);
+  }
 }
