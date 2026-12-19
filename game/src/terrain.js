@@ -89,16 +89,16 @@ export function fieldPatch(x, z) {
 // Albedos, not final colours: the renderer multiplies these by the world light before they hit
 // the canvas, so every entry here is read as "how much of the sun does this crop return".
 const FIELD_COLOURS = [
-  [128, 202, 46],   // young pasture
-  [190, 204, 40],   // hay, hot yellow
-  [66, 172, 46],    // dark grass
-  [208, 186, 46],   // stubble
-  [36, 152, 60],    // meadow
-  [184, 122, 44],   // ploughed earth
-  [102, 190, 58],   // rye
-  [150, 208, 52],   // lucerne, the bright one
+  [116, 196, 48],   // young pasture
+  [188, 196, 40],   // hay, hot yellow
+  [58, 168, 52],    // dark grass
+  [204, 178, 44],   // stubble
+  [34, 152, 66],    // meadow
+  [186, 120, 48],   // ploughed earth
+  [92, 184, 54],    // rye
+  [142, 202, 50],   // lucerne, the bright one
 ];
-const HEDGE = [34, 96, 30];
+const HEDGE = [26, 98, 22];
 
 export function groundColour(x, z, h) {
   if (h < WATER_LEVEL + 0.3) {
@@ -115,7 +115,7 @@ export function groundColour(x, z, h) {
   const along = smoothstep(RUNWAY.z0 - 190, RUNWAY.z0 - 50, z) * smoothstep(RUNWAY.z1 + 190, RUNWAY.z1 + 50, z);
   if (across * along > 0.35) {
     const mow = Math.sin((z + x * 0.35) / 11) > 0 ? 1 : 0.86;
-    return [98 * mow, 172 * mow, 58 * mow];
+    return [100 * mow, 190 * mow, 48 * mow];
   }
   // the river valley, the sand and the bare rock on the high ridge read as their own ground
   if (h < -0.2) return [120, 158, 152];

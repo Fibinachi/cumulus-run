@@ -80,7 +80,7 @@ export const SHOT_GOALS = {
 
   // late afternoon over the coast: a low warm sun, long shadows, the sea catching the light
   play(game) {
-    game.light = makeLightAt(15, 244, 18.6, { spec: 1.0 });
+    game.light = makeLightAt(20, 244, 18.4, { spec: 1.15 });
     game.phase = 'playing';
     game.setMission(1);
     game.mission.gates[0].passed = true;
@@ -96,7 +96,7 @@ export const SHOT_GOALS = {
 
   // over the hills under a broken cumulus deck, its shadow banding the ground
   target(game) {
-    game.light = makeLightAt(38, 318, 16.4, { cloud: 0.86, shadowPhase: 1.35 });
+    game.light = makeLightAt(38, 318, 16.4, { cloud: 0.86, shadowPhase: 1.35, sunI: 1.00 });
     game.phase = 'playing';
     game.setMission(1);
     game.mission.gates[0].passed = true;
@@ -114,7 +114,7 @@ export const SHOT_GOALS = {
   // the wheels kiss the runway: a real touchdown reached by flying the last few seconds of
   // short final under the real flight model, then freezing the frame with the banner up
   end(game) {
-    game.light = makeLightAt(35, 96, 8.9);
+    game.light = makeLightAt(35, 96, 8.9, { bounce: 0.14, sunI: 1.42, spec: 0.4 });
     game.phase = 'playing';
     game.setMission(2);
     game.mission.gates.forEach((g) => { g.passed = true; });

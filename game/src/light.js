@@ -18,15 +18,18 @@ export function makeLightAt(el, az, hour = 12, extra = {}) {
     hour, el, az, warm,
     sun: mix3([255, 250, 236], [255, 150, 76], warm * 0.96),
     sunI: 1.06 + 0.5 * warm,
-    amb: mix3([104, 142, 194], [236, 146, 120], warm * 0.94),
+    amb: mix3([104, 142, 194], [255, 134, 96], warm * 0.96),
     ambI: 0.44 - 0.05 * warm,
     bounce: 0.05 + 0.16 * warm,              // warm light thrown back up off the ground
     haze: mix3([170, 202, 230], [253, 168, 110], warm * 0.96),
-    skyTop: mix3([20, 98, 206], [22, 34, 104], warm * 0.94),
-    skyMid: mix3([80, 166, 240], [224, 116, 146], warm * 0.92),
-    skyLow: mix3([198, 228, 248], [255, 152, 74], warm * 0.97),
-    cloudLit: mix3([255, 255, 252], [255, 200, 138], warm),
-    cloudShade: mix3([146, 170, 200], [164, 112, 118], warm),
+    // only the horizon band turns warm. Above it the sky stays blue and merely deepens, which is
+    // what a real low sun does; tinting the whole dome magenta just reads as a purple filter
+    skyTop: mix3([8, 84, 214], [10, 44, 130], warm * 0.7),
+    skyMid: mix3([58, 152, 250], [66, 122, 200], warm * 0.55),
+    skyLow: mix3([180, 224, 254], [255, 168, 88], warm),
+    skyHorizon: mix3([198, 230, 254], [255, 130, 44], warm),
+    cloudLit: mix3([255, 253, 244], [255, 176, 96], warm),
+    cloudShade: mix3([128, 156, 214], [150, 88, 132], warm),
     hazeWarm: mix3([170, 202, 230], [255, 176, 108], Math.min(1, warm * 1.05)),
     cloud: 0,
     shadowPhase: 0,
@@ -80,8 +83,8 @@ export function cloudShadow(wx, wz, l) {
   const band = Math.sin(across + wobble);
   // a second, coarser band so the strips are not all the same width
   const coarse = Math.sin(across * 0.41 + 1.7);
-  const s = smoothstep(-0.35, 0.45, band * 0.72 + coarse * 0.34);
-  return 1 - l.cloud * (1 - s) * 0.46;
+  const s = smoothstep(-0.3, 0.5, band * 0.74 + coarse * 0.32);
+  return 1 - l.cloud * (1 - s) * 0.62;
 }
 
 /** Distance haze mixed colour: tints rather than greys, and warm near the sun side. */

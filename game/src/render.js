@@ -58,9 +58,11 @@ export function paintSky(ctx, cam, l) {
   const g = ctx.createLinearGradient(0, top, 0, horizon + 40);
   const span = Math.max(60, horizon + 40 - top);
   g.addColorStop(0, rgb(l.skyTop));
-  g.addColorStop(clamp((horizon * 0.42 - top) / span, 0.02, 0.9), rgb(mix3(l.skyTop, l.skyMid, 0.55)));
-  g.addColorStop(clamp((horizon * 0.82 - top) / span, 0.05, 0.96), rgb(l.skyMid));
-  g.addColorStop(1, rgb(l.skyLow));
+  // one clean mid stop, then the pale band right at the horizon: too many stops turns the
+  // upper sky into a dull lavender wash instead of a blue that deepens with height
+  g.addColorStop(clamp((horizon * 0.5 - top) / span, 0.05, 0.9), rgb(l.skyMid));
+  g.addColorStop(clamp((horizon * 0.93 - top) / span, 0.1, 0.97), rgb(l.skyLow));
+  g.addColorStop(1, rgb(l.skyHorizon));
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, Math.max(H, horizon + 40));
 
@@ -68,8 +70,8 @@ export function paintSky(ctx, cam, l) {
   const hz = 'rgba(' + (l.haze[0] | 0) + ',' + (l.haze[1] | 0) + ',' + (l.haze[2] | 0) + ',';
   const band = ctx.createLinearGradient(0, horizon - 210, 0, horizon + 210);
   band.addColorStop(0, hz + '0)');
-  band.addColorStop(0.55, hz + (0.18 + l.warm * 0.34).toFixed(3) + ')');
-  band.addColorStop(1, hz + '0.94)');
+  band.addColorStop(0.55, hz + (0.3 + l.warm * 0.5).toFixed(3) + ')');
+  band.addColorStop(1, hz + (0.9 + l.warm * 0.08).toFixed(3) + ')');
   ctx.fillStyle = band;
   ctx.fillRect(0, horizon - 210, W, 440);
 
@@ -112,7 +114,9 @@ export function paintClouds(ctx, cam, l) {
     const p = project(cam, wx, wy, wz);
     if (!p) continue;
     // big, close clouds near the camera, small stacked ones out at the horizon
-    const scale = clamp(p.s * (78 + hash2(i, 17) * 90), 9, 210);
+    let scale = clamp(p.s * (78 + hash2(i, 17) * 90), 9, 210);
+    // under a broken deck the clouds tower: a heavy deck throws bigger, taller cumulus
+    if (l.cloud > 0.5) scale *= 1.5 + hash2(i, 23) * 0.8;
     if (p.x < -scale * 3 || p.x > W + scale * 3) continue;
     list.push({ p, scale, i });
   }
@@ -229,7 +233,7 @@ export function paintGround(ctx, cam, l) {
       // water carries its own colour into the distance: haze barely touches it, and it is a
       // cooler haze than the land's, so the sea stays blue where the fields have gone pale
       const isSea = mh < -2.2;
-      const hz = smoothstep(FAR * 0.16, FAR, d0) * (isSea ? 0.22 : 0.62);
+      const hz = smoothstep(FAR * 0.16, FAR, d0) * (isSea ? 0.22 : 0.55);
       const hzc = isSea ? mix3(horizons, [150, 192, 226], 0.6) : horizons;
       const fill = rgb(mix3(col, hzc, hz));
       ctx.fillStyle = fill;
