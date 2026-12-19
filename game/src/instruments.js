@@ -335,11 +335,13 @@ function annunciators(ctx, s, x, y) {
   });
 }
 
-/** Draws the whole panel. `t` is elapsed time for the blinking lamps. */
-export function drawPanel(ctx, s, t) {
+/** Draws the whole panel. `t` is elapsed time for the blinking lamps; `l` is the world light,
+ * which trims the panel trim colour so a sunset cockpit is warmer than a noon one. */
+export function drawPanel(ctx, s, t, l) {
   const top = PANEL_TOP;
+  const tint = l ? 1 + l.warm * 0.5 : 1;
   const g = ctx.createLinearGradient(0, top, 0, H);
-  g.addColorStop(0, '#202b36');
+  g.addColorStop(0, 'rgb(' + (32 * tint | 0) + ',' + (43 * tint | 0) + ',' + (54 * tint | 0) + ')');
   g.addColorStop(0.08, '#161f28');
   g.addColorStop(1, '#0d141b');
   ctx.fillStyle = g;

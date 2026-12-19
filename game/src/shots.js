@@ -5,6 +5,7 @@ import { clamp, wrapPi, FLIGHT, fmtTime } from './config.js';
 import { makePlane } from './flight.js';
 import { nextGate } from './missions.js';
 import { surfaceHeight, RUNWAY } from './terrain.js';
+import { makeLight, makeLightAt } from './light.js';
 
 /** What a careful pilot would do next, given the plane and the mission in front of it. */
 export function autopilot(game) {
@@ -63,19 +64,23 @@ export function flyUntil(game, seconds, shouldStop) {
 }
 
 export const SHOT_GOALS = {
-  // on the strip at the start of the roll, looking down the departure runway
+  // bright mid-morning: a high sun, short shadows, the green patchwork at its most open
   start(game) {
+    game.light = makeLightAt(47, 118, 9.7);
+    game.camera.lookDown = -104;
     game.phase = 'playing';
     game.setMission(0);
     game.plane = makePlane({ z: 150, speed: 66, throttle: 1, pitch: 0.055 });
     snapCamera(game);
-    // a short blast down the strip: the frame is taken as she rotates and the gate fills the view
+    game.camera.lookDown = -104;
     game.holdSpeed = 96;
     flyUntil(game, 0.5);
+    game.camera.lookDown = -104;
   },
 
-  // cruising along the coast, first gate cleared, the rest of the run ahead
+  // late afternoon over the coast: a low warm sun, long shadows, the sea catching the light
   play(game) {
+    game.light = makeLightAt(15, 244, 18.6, { spec: 1.0 });
     game.phase = 'playing';
     game.setMission(1);
     game.mission.gates[0].passed = true;
@@ -84,26 +89,32 @@ export const SHOT_GOALS = {
     });
     game.holdSpeed = 104;
     snapCamera(game);
+    game.camera.lookDown = -88;
     flyUntil(game, 0.5);
+    game.camera.lookDown = -88;
   },
 
-  // closing on the second gate, ring filling the view ahead
+  // over the hills under a broken cumulus deck, its shadow banding the ground
   target(game) {
+    game.light = makeLightAt(38, 318, 16.4, { cloud: 0.86, shadowPhase: 1.35 });
     game.phase = 'playing';
     game.setMission(1);
     game.mission.gates[0].passed = true;
     const g = game.mission.gates[1];
     game.plane = makePlane({
-      x: g.x, z: g.z - 78, y: g.y - 1, speed: 104, throttle: 0.72, pitch: 0.02, roll: 0,
+      x: g.x, z: g.z - 96, y: g.y - 1, speed: 104, throttle: 0.72, pitch: 0.02, roll: 0,
     });
     game.holdSpeed = 104;
     snapCamera(game);
+    game.camera.lookDown = -82;
     flyUntil(game, 0.2);
+    game.camera.lookDown = -82;
   },
 
   // the wheels kiss the runway: a real touchdown reached by flying the last few seconds of
   // short final under the real flight model, then freezing the frame with the banner up
   end(game) {
+    game.light = makeLightAt(35, 96, 8.9);
     game.phase = 'playing';
     game.setMission(2);
     game.mission.gates.forEach((g) => { g.passed = true; });
@@ -128,6 +139,7 @@ export const SHOT_GOALS = {
     // hold the touchdown frame: the debrief card belongs on Enter, not on the banner
     game.phase = 'playing';
     game.showToast(['TOUCHDOWN', '+' + game.touchdownBonus + '  clean landing bonus'], 6);
+    game.camera.lookDown = -112;
     game.draw(0);
   },
 };

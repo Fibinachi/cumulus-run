@@ -1,23 +1,26 @@
-// render.js — the world seen from the chase camera: sky and haze, layered ground bands with
-// painter depth culling, the runway with its markings, the orange gate rings, clouds and trees.
+// render.js — the world seen from the chase camera: the lit sky, a cumulus deck with lit tops and
+// shaded bases, ground bands shaded by the real sun vector, long tree shadows. Every colour here
+// is an albedo times the light state in light.js, so the four shots differ because the light does.
 
-import {
-  W, H, PANEL_TOP, FOCAL, HAZE, SKY_HIGH, SKY_LOW, COLORS, clamp, lerp, smoothstep, hash2, rgb, mix3,
-} from './config.js';
-import { surfaceHeight, groundColour, treeAt, RUNWAY, WATER_LEVEL } from './terrain.js';
+import { W, H, FOCAL, clamp, lerp, smoothstep, hash2, rgb, mix3 } from './config.js';
+import { surfaceHeight, groundColour, treeAt, RUNWAY } from './terrain.js';
+import { sunScreen, shadeKey, cloudShadow } from './light.js';
 
 // --- camera ------------------------------------------------------------------------------
 export function makeCamera() {
-  return { x: RUNWAY.x, y: 40, z: 80, heading: 0, roll: 0, pitch: 0, shake: 0 };
+  return { x: RUNWAY.x, y: 40, z: 80, heading: 0, roll: 0, pitch: 0, shake: 0, lookDown: -96 };
+}
+
+export function lookOf(cam) {
+  return cam.lookDown ?? -96;
 }
 
 // The chase camera trails the aircraft in its own heading, smoothed on every value so a
 // twitchy stick never snaps the horizon around.
 export function updateCamera(cam, s, dt) {
   const trail = 42;
-  const shoulder = 0;   // centred camera so the airframe sits on the centreline
-  const tx = s.x - Math.sin(s.heading) * trail + Math.cos(s.heading) * shoulder;
-  const tz = s.z - Math.cos(s.heading) * trail - Math.sin(s.heading) * shoulder;
+  const tx = s.x - Math.sin(s.heading) * trail;
+  const tz = s.z - Math.cos(s.heading) * trail;
   const k = clamp(dt * 4.2, 0, 1);
   cam.x = lerp(cam.x, tx, k);
   cam.z = lerp(cam.z, tz, k);
@@ -36,7 +39,7 @@ export function project(cam, wx, wy, wz) {
   const vz = dx * sh + dz * ch;
   if (vz <= 1.2) return null;
   const s = FOCAL / vz;
-  const pitchPx = cam.pitch * 420 + LOOK_DOWN;
+  const pitchPx = cam.pitch * 420 + lookOf(cam);
   return {
     x: W / 2 + vx * s,
     y: H / 2 - dy * s + pitchPx,
@@ -46,58 +49,121 @@ export function project(cam, wx, wy, wz) {
 }
 
 // --- sky ---------------------------------------------------------------------------------
-export function paintSky(ctx, cam) {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, rgb(SKY_HIGH));
-  g.addColorStop(0.42, '#5d95c4');
-  g.addColorStop(0.72, rgb(SKY_LOW));
-  g.addColorStop(1, rgb(mix3(SKY_LOW, HAZE, 0.5)));
+export function paintSky(ctx, cam, l) {
+  const pitchPx = cam.pitch * 420 + lookOf(cam);
+  const horizon = H / 2 + pitchPx;
+  // the gradient is anchored on the horizon, not on the screen, so the pale warm band always
+  // sits where the land meets the sky instead of being hidden behind the ground
+  const top = Math.max(-0.6, Math.min(horizon - 620, horizon - 120));
+  const g = ctx.createLinearGradient(0, top, 0, horizon + 40);
+  const span = Math.max(60, horizon + 40 - top);
+  g.addColorStop(0, rgb(l.skyTop));
+  g.addColorStop(clamp((horizon * 0.42 - top) / span, 0.02, 0.9), rgb(mix3(l.skyTop, l.skyMid, 0.55)));
+  g.addColorStop(clamp((horizon * 0.82 - top) / span, 0.05, 0.96), rgb(l.skyMid));
+  g.addColorStop(1, rgb(l.skyLow));
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  // a low sun to the south-west, and its wash across the sky
-  const sunX = 300 - cam.heading * 300;
-  const sunY = 214 + cam.pitch * 240;
-  const glow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 420);
-  glow.addColorStop(0, 'rgba(255,244,214,0.85)');
-  glow.addColorStop(0.18, 'rgba(255,238,200,0.32)');
-  glow.addColorStop(1, 'rgba(255,240,210,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(255,250,235,0.9)';
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, 22, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(0, 0, W, Math.max(H, horizon + 40));
+
+  // horizon haze: a band that thickens toward the ground so the land dissolves into it
+  const hz = 'rgba(' + (l.haze[0] | 0) + ',' + (l.haze[1] | 0) + ',' + (l.haze[2] | 0) + ',';
+  const band = ctx.createLinearGradient(0, horizon - 210, 0, horizon + 210);
+  band.addColorStop(0, hz + '0)');
+  band.addColorStop(0.55, hz + (0.18 + l.warm * 0.34).toFixed(3) + ')');
+  band.addColorStop(1, hz + '0.94)');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, horizon - 210, W, 440);
+
+  // the sun's wash across the sky: wide, so a low sun warms the whole horizon even off-frame
+  const sp = sunScreen(cam, l, pitchPx);
+  const sunX = clamp(sp.x, -1400, W + 1400);
+  const sunY = clamp(sp.y, horizon - 900, horizon + 60);
+  const R = 520 + l.warm * 460;
+  const wash = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, R);
+  const sc = l.sun[0] | 0, sg = l.sun[1] | 0, sb = l.sun[2] | 0;
+  if (sp.vz > 0.02) {
+    wash.addColorStop(0, 'rgba(' + sc + ',' + sg + ',' + sb + ',' + (0.42 + 0.34 * l.warm).toFixed(2) + ')');
+    wash.addColorStop(0.1, 'rgba(' + sc + ',' + sg + ',' + sb + ',' + (0.2 + 0.16 * l.warm).toFixed(2) + ')');
+    wash.addColorStop(0.42, 'rgba(' + sc + ',' + sg + ',' + sb + ',' + (0.06 + 0.1 * l.warm).toFixed(2) + ')');
+    wash.addColorStop(1, 'rgba(' + sc + ',' + sg + ',' + sb + ',0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, W, H);
+  }
+  // the disc itself, with a small hot core, only when it is genuinely in view
+  if (sp.vz > 0.06 && sp.x > -60 && sp.x < W + 60) {
+    const disc = 14 + 8 * (1 - l.warm);
+    const core = ctx.createRadialGradient(sp.x, sp.y, 1, sp.x, sp.y, disc * 2.4);
+    core.addColorStop(0, 'rgba(255,255,250,0.98)');
+    core.addColorStop(0.42, 'rgba(' + Math.min(255, sc + 20) + ',' + Math.min(255, sg + 16) + ',' + Math.min(255, sb + 8) + ',0.92)');
+    core.addColorStop(1, 'rgba(' + sc + ',' + sg + ',' + sb + ',0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, disc * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
-// --- clouds: bills of fluff that scroll with world position and sit above the horizon ---
-export function paintClouds(ctx, cam) {
-  for (let i = 0; i < 24; i++) {
-    // parallax: clouds drift with world x at a fraction of the ground's rate
-    const wx = cam.x + (hash2(i, 3) - 0.5) * 4200;
-    const wz = cam.z + 700 + hash2(i, 7) * 3200;
-    const p = project(cam, wx, 190 + hash2(i, 11) * 150, wz);
+// --- clouds: cumulus billboards, shadowed bases and sunlit tops, painted far to near --------
+export function paintClouds(ctx, cam, l) {
+  const list = [];
+  for (let i = 0; i < 26; i++) {
+    const wx = cam.x + (hash2(i, 3) - 0.5) * 5200;
+    const wz = cam.z + 620 + hash2(i, 7) * 4200;
+    const wy = 300 + hash2(i, 11) * 420;
+    const p = project(cam, wx, wy, wz);
     if (!p) continue;
-    const scale = clamp(p.s * 22, 5, 110);
-    const alpha = clamp(0.9 - p.d / 9000, 0.2, 0.82);
-    ctx.fillStyle = 'rgba(252,253,255,' + alpha + ')';
-    for (let k = 0; k < 5; k++) {
-      const ox = (hash2(i, k + 20) - 0.5) * scale * 2.6;
-      const oy = (hash2(i + 40, k) - 0.5) * scale * 0.5;
+    // big, close clouds near the camera, small stacked ones out at the horizon
+    const scale = clamp(p.s * (78 + hash2(i, 17) * 90), 9, 210);
+    if (p.x < -scale * 3 || p.x > W + scale * 3) continue;
+    list.push({ p, scale, i });
+  }
+  list.sort((a, b) => b.p.d - a.p.d);
+  for (const { p, scale, i } of list) {
+    const haze = smoothstep(1400, 5200, p.d);
+    const lit = mix3(l.cloudLit, l.haze, haze * 0.55);
+    const body = mix3(l.cloudLit, l.cloudShade, 0.42 + haze * 0.4);
+    const base = mix3(l.cloudShade, l.haze, haze * 0.7);
+    const blobs = [];
+    for (let k = 0; k < 9; k++) {
+      const a = hash2(i * 3 + 1, k) - 0.5;
+      const b = hash2(i * 5 + 2, k + 40) - 0.5;
+      blobs.push({
+        x: p.x + a * scale * 2.5,
+        y: p.y + b * scale * 0.45 - Math.abs(a) * scale * 0.18,
+        rx: scale * (0.5 + hash2(k, i) * 0.5),
+        ry: scale * (0.3 + hash2(k + 7, i) * 0.22),
+      });
+    }
+    // shaded underside first
+    ctx.fillStyle = rgb(base);
+    for (const b of blobs) {
       ctx.beginPath();
-      ctx.ellipse(p.x + ox, p.y + oy, scale * (0.7 + hash2(k, i) * 0.5), scale * 0.38, 0, 0, Math.PI * 2);
+      ctx.ellipse(b.x, b.y + b.ry * 0.5, b.rx, b.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = rgb(body);
+    for (const b of blobs) {
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y, b.rx * 0.94, b.ry * 0.94, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // sunlit crowns, offset toward wherever the sun is in screen space
+    const sp = sunScreen(cam, l, cam.pitch * 420 + lookOf(cam));
+    const side = sp.x >= W / 2 ? -1 : 1;
+    ctx.fillStyle = rgb(lit);
+    for (let k = 0; k < 5; k++) {
+      const b = blobs[k + 1];
+      ctx.beginPath();
+      ctx.ellipse(b.x + side * b.rx * 0.16, b.y - b.ry * 0.42, b.rx * 0.66, b.ry * 0.6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 }
 
-// --- ground: bands of quads, far to near. Each band is sampled across the view in even screen
-// --- steps so near ground gets detail and far ground stays cheap; slope shading makes the hills
-const LOOK_DOWN = -96;   // the chase camera looks slightly down; the horizon sits high
-const FAR = 1400;
+// --- ground: bands of quads, far to near, each shaded from the surface normal and the sun -----
+const FAR = 1500;
 const NEAR = 20;
-const ROWS = 34;          // depth bands, spaced geometrically from the camera to the horizon
-const SAMPLES = 40;       // quads across each band: enough for the far tiles to read
-const SKYLINE = 1180;     // beyond this the haze hides the ground, so the pass stops here
+const ROWS = 36;          // depth bands, spaced geometrically from the camera to the horizon
+const SAMPLES = 44;       // quads across each band: enough for the far tiles to read
 
 function bandPoint(cam, u, depth, ch, sh, pitchPx) {
   const wx = cam.x + u * ch + depth * sh;
@@ -107,14 +173,13 @@ function bandPoint(cam, u, depth, ch, sh, pitchPx) {
   return { sx: W / 2 + u * zoom, sy: H / 2 - (h - cam.y) * zoom + pitchPx, wx, wz, h };
 }
 
-export function paintGround(ctx, cam) {
+export function paintGround(ctx, cam, l) {
   const ch = Math.cos(-cam.heading), sh = Math.sin(-cam.heading);
-  const pitchPx = cam.pitch * 420 + LOOK_DOWN;
+  const pitchPx = cam.pitch * 420 + lookOf(cam);
+  const horizons = l.haze;
   const depths = [];
   for (let r = 0; r <= ROWS; r++) depths.push(NEAR * Math.pow(FAR / NEAR, r / ROWS));
-  // one row of world points at a time; the row nearer the camera is reused as the far edge of
-  // the band below it, so each band costs one new row of surfaceHeight samples
-  const widthAt = (d) => (W / 2 + 260) * d / FOCAL;
+  const widthAt = (d) => (W / 2 + 300) * d / FOCAL;
   const rowAt = (d) => {
     const w = widthAt(d);
     const row = [];
@@ -125,19 +190,48 @@ export function paintGround(ctx, cam) {
   for (let r = ROWS; r > 0; r--) {
     const d0 = depths[r - 1], d1 = depths[r];
     const near = rowAt(d0);
-    const hazeT = smoothstep(300, FAR, d0);
-    const nearLit = 0.84 + 0.22 * clamp(1 - d0 / FAR, 0, 1);
-    if (d1 > SKYLINE) { far = near; continue; }
     for (let c = 0; c < SAMPLES; c++) {
       const a = near[c], b = near[c + 1], a2 = far[c], b2 = far[c + 1];
       const mx = (a.wx + b.wx + a2.wx + b2.wx) * 0.25;
       const my = (a.wz + b.wz + a2.wz + b2.wz) * 0.25;
       const mh = (a.h + b.h + a2.h + b2.h) * 0.25;
-      const col = groundColour(mx, my, mh);
-      const rise = ((a.h + b.h) * 0.5 - (a2.h + b2.h) * 0.5) / Math.max(1, d1 - d0) * 60;
-      const sun = 0.82 + clamp(rise, -0.2, 0.26) + clamp((mh - 30) / 300, -0.04, 0.06);
-      const k = sun * nearLit;
-      const fill = rgb(mix3([col[0] * k, col[1] * k, col[2] * k], HAZE, hazeT * 0.82));
+      // slope from the four sampled heights: no extra field evaluations. The normal is exaggerated
+      // so a low sun picks out every fold in the land instead of washing flat
+      const sx = (b.wx + b2.wx - a.wx - a2.wx) * 0.5 || 1;
+      const sz = (a2.wz + b2.wz - a.wz - b.wz) * 0.5 || 1;
+      const dhx = ((b.h + b2.h) - (a.h + a2.h)) * 0.5 / sx * 1.5;
+      const dhz = ((a2.h + b2.h) - (a.h + b.h)) * 0.5 / sz * 1.5;
+      const nl = Math.sqrt(dhx * dhx + 1 + dhz * dhz);
+      const nx = -dhx / nl, ny = 1 / nl, nz = -dhz / nl;
+      const lam = Math.max(0, nx * l.dir[0] + ny * l.dir[1] + nz * l.dir[2]);
+      const key = shadeKey(l, lam * 1.14);
+      const cs = cloudShadow(mx, my, l);
+      let alb = groundColour(mx, my, mh);
+      // the sea keeps its own blue: it is lit by the sky, not by the warm key, so it stays a
+      // cool sheet under a red sun and only the glint band takes the sun's colour
+      if (mh < -2.2) {
+        const depth = smoothstep(-2.5, -14, mh);
+        const swell = 0.5 + 0.5 * Math.sin(mx * 0.0055 + my * 0.0031 + l.shadowPhase * 0.4);
+        const toSun = Math.max(0, Math.sin(l.az) * Math.sign(mx - cam.x) * 0.5 + 0.5);
+        const glint = l.spec * (0.3 + 0.7 * toSun) * (0.4 + 0.6 * swell) * l.warm;
+        alb = [
+          24 + 30 * (1 - depth) + l.sun[0] * glint * 0.8,
+          104 + 40 * (1 - depth) + l.sun[1] * glint * 0.8,
+          166 + 34 * (1 - depth) + l.sun[2] * glint * 0.7,
+        ];
+        alb = alb.map((v) => v * (0.9 + 0.12 * swell));
+      }
+      const col = mh < -2.2 ? alb : [
+        alb[0] * key[0] * cs,
+        alb[1] * key[1] * cs,
+        alb[2] * key[2] * cs,
+      ];
+      // water carries its own colour into the distance: haze barely touches it, and it is a
+      // cooler haze than the land's, so the sea stays blue where the fields have gone pale
+      const isSea = mh < -2.2;
+      const hz = smoothstep(FAR * 0.16, FAR, d0) * (isSea ? 0.22 : 0.62);
+      const hzc = isSea ? mix3(horizons, [150, 192, 226], 0.6) : horizons;
+      const fill = rgb(mix3(col, hzc, hz));
       ctx.fillStyle = fill;
       ctx.strokeStyle = fill;
       ctx.lineWidth = 2;
@@ -154,16 +248,16 @@ export function paintGround(ctx, cam) {
   }
 }
 
-// --- trees: billboarded low-poly cones and round crowns, painted far to near after the ground
+// --- trees: billboard crowns with a lit and a shaded face, and a shadow thrown by the sun ----
 const TREE_CELL = 26;
-const TREE_RANGE = 620;
+const TREE_RANGE = 700;
 
-export function paintTrees(ctx, cam) {
+export function paintTrees(ctx, cam, l) {
   const list = [];
   const r = Math.ceil(TREE_RANGE / TREE_CELL);
   const cx = Math.round(cam.x / TREE_CELL), cz = Math.round(cam.z / TREE_CELL);
   for (let ix = cx - r; ix <= cx + r; ix++) {
-    for (let iz = cz - r; iz <= cz + r + 6; iz++) {
+    for (let iz = cz - r; iz <= cz + r + 8; iz++) {
       const t = treeAt(ix * TREE_CELL, iz * TREE_CELL, surfaceHeight(ix * TREE_CELL, iz * TREE_CELL));
       if (!t) continue;
       const p = project(cam, t.x, t.h, t.z);
@@ -174,7 +268,8 @@ export function paintTrees(ctx, cam) {
     }
   }
   list.sort((m, n) => n.d - m.d);
-  // a triangle and a blob are all a tree needs at this scale: crown, lit face, shadow face
+  const key = shadeKey(l, 0.82);
+  const shadeKey2 = shadeKey(l, 0.2);
   const tri = (x, y, w, h, fill) => {
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -190,13 +285,24 @@ export function paintTrees(ctx, cam) {
     ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
   };
+  const tint = (c, k) => [c[0] * k[0], c[1] * k[1], c[2] * k[2]];
   for (const p of list) {
     const s = clamp(p.s * p.size * 9, 1.4, 34);
-    const haze = smoothstep(120, TREE_RANGE, p.d) * 0.72;
-    const trunk = rgb(mix3([72, 62, 46], HAZE, haze));
-    const crown = mix3([44, 96, 56], HAZE, haze);
-    const lit = mix3([76, 138, 76], HAZE, haze);
-    const shade = mix3([28, 62, 40], HAZE, haze);
+    const haze = smoothstep(150, TREE_RANGE, p.d) * 0.7;
+    const trunk = rgb(mix3(tint([96, 74, 52], key), l.haze, haze));
+    const crown = mix3(tint([56, 126, 62], key), l.haze, haze);
+    const lit = mix3(tint([104, 186, 88], key), l.haze, haze);
+    const shade = mix3(tint([24, 66, 44], shadeKey2), l.haze, haze);
+    // the shadow: the crown's own footprint, pushed away from the sun by the elevation
+    if (l.el > 3) {
+      const drop = s * 0.5 * l.stretch;
+      const ox = l.away[0] * drop * 0.9;
+      const oy = l.away[1] * drop * 0.55;
+      ctx.fillStyle = 'rgba(' + (18 + l.warm * 12 | 0) + ',' + (30 + l.warm * 8 | 0) + ',' + (26 | 0) + ',' + (0.16 + 0.12 * (1 - l.warm)).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.ellipse(p.x + ox, p.y + oy * 0.5 + s * 0.1, s * 0.6 + Math.abs(ox) * 0.4, s * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = trunk;
     ctx.fillRect(p.x - s * 0.11, p.y - s * 0.8, s * 0.22, s * 0.8);
     if (p.seed % 3 === 0) {
@@ -207,156 +313,6 @@ export function paintTrees(ctx, cam) {
       tri(p.x, p.y - s * 2.15, s * 0.52, s * 1.4, rgb(crown));
       tri(p.x + s * 0.2, p.y - s * 1.8, s * 0.26, s * 1.05, rgb(lit));
       tri(p.x - s * 0.18, p.y - s * 1.7, s * 0.22, s * 0.98, rgb(shade));
-    }
-  }
-}
-
-// --- runway: a paved strip laid down in depth slabs so it stays correct when the camera is
-// --- over the threshold; markings are painted on top, slab by slab.
-export function paintRunway(ctx, cam) {
-  const { x, z0, z1, width } = RUNWAY;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, W, PANEL_TOP);
-  ctx.clip();
-  // the paved surface, in 24 metre slabs, each drawn as a trapezoid leaning away from the camera
-  const STEP = 24;
-  for (let z = z0; z < z1; z += STEP) {
-    const za = Math.max(z, z0), zb = Math.min(z + STEP, z1);
-    const a = project(cam, x - width / 2, 0.05, za), b = project(cam, x + width / 2, 0.05, za);
-    const c = project(cam, x + width / 2, 0.05, zb), d = project(cam, x - width / 2, 0.05, zb);
-    if (!a || !b || !c || !d) continue;
-    ctx.fillStyle = '#4a5157';
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const block = (u0, d0, w, len, colour) => {
-    const a = project(cam, x + u0, 0.14, d0), b = project(cam, x + u0 + w, 0.14, d0);
-    const c = project(cam, x + u0 + w, 0.14, d0 + len), d = project(cam, x + u0, 0.14, d0 + len);
-    if (!a || !b || !c || !d) return;
-    ctx.fillStyle = colour;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
-    ctx.closePath();
-    ctx.fill();
-  };
-  // edge lines
-  block(-width / 2 + 1, z0, 0.9, z1 - z0, 'rgba(235,232,222,0.55)');
-  block(width / 2 - 1.9, z0, 0.9, z1 - z0, 'rgba(235,232,222,0.55)');
-  // threshold piano keys at both ends, the classic pair of markings
-  for (let i = 0; i < 9; i++) {
-    if (i === 4) continue;
-    const off = -width / 2 + 6.5 + i * ((width - 13) / 9);
-    block(off, z0 + 5, 2.6, 13, '#e9e6dc');
-  }
-  // centreline dashes
-  for (let z = z0 + 34; z < z1 - 20; z += 32) block(-1.2, z, 2.4, 17, '#eceae0');
-  // runway designators, drawn as seven-segment strokes so they need no font. The strip runs
-  // north, so the near end is 36 and the far end (landing the other way) is 18.
-  const SEG = {
-    0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc',
-    5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
-  };
-  // seven-segment strokes, laid so a pilot rolling down the strip reads them upright
-  // glyphs are laid with their top edge at the near end of the block, so a pilot rolling north
-  // (and the chase camera behind them) sees upright digits
-  const digit = (n, ox, oz, w, h, t, shade) => {
-    const on = SEG[n];
-    const bar = (bx, bz, bw, bl) => block(ox + bx, oz + h - bz - bl, bw, bl, shade);
-    if (on.includes('a')) bar(w * 0.18, 0, w * 0.64, t);
-    if (on.includes('b')) bar(w - t, t * 0.6, t, h * 0.42);
-    if (on.includes('c')) bar(w - t, h * 0.52, t, h * 0.42);
-    if (on.includes('d')) bar(w * 0.18, h - t, w * 0.64, t);
-    if (on.includes('e')) bar(0, h * 0.52, t, h * 0.42);
-    if (on.includes('f')) bar(0, t * 0.6, t, h * 0.42);
-    if (on.includes('g')) bar(w * 0.18, h * 0.5 - t * 0.5, w * 0.64, t);
-  };
-  const designator = (a, b, dz, shade) => {
-    digit(a, -15, dz, 12, 24, 3.2, shade);
-    digit(b, 0, dz, 12, 24, 3.2, shade);
-  };
-  designator(3, 6, z0 + 180, '#f2efe4');
-  designator(1, 8, z1 - 40, '#e8e5da');
-  // the two heavy aiming point bars a third of the way down, the classic visual reference
-  block(-8.5, z0 + 262, 6.5, 30, '#f2efe4');
-  block(2, z0 + 262, 6.5, 30, '#f2efe4');
-  // touchdown zebras past the numbers
-  for (let i = 0; i < 5; i++) {
-    const off = -width / 2 + 6 + i * 6.2;
-    block(off, z0 + 50, 3.2, 9, '#e8e5da');
-    block(off, z0 + 64, 3.2, 9, '#e8e5da');
-  }
-  // lamps: three ranks of approach lights off the near end, then edge lights down both sides
-  const lamp = (lx, lz, y, size, bright) => {
-    const p = project(cam, lx, y, lz);
-    if (!p || p.d > 760) return;
-    const r = clamp(p.s * size, 0.5, 2.4);
-    ctx.fillStyle = bright ? 'rgba(255,244,206,0.22)' : 'rgba(255,238,200,0.12)';
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r * 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = bright ? '#fff2c8' : 'rgba(255,238,200,0.85)';
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  for (let i = -5; i <= 5; i++) {
-    lamp(x + i * 5.4, z0 - 9, 1.2, 0.3, true);
-    lamp(x + i * 5.4, z0 - 21, 1.2, 0.28, true);
-  }
-  for (let z = z0; z < z1; z += 24) {
-    lamp(x - width / 2 - 1.4, z, 0.9, 0.22, false);
-    lamp(x + width / 2 + 1.4, z, 0.9, 0.22, false);
-  }
-  ctx.restore();
-}
-
-// --- gates: orange torus rings, drawn as two ellipses with a thick warm band -------------
-export function paintGates(ctx, cam, gates, t) {
-  const list = gates.map((g) => ({ g, p: project(cam, g.x, g.y, g.z) }))
-    .filter((o) => o.p && o.p.d < 2200)
-    .sort((a, b) => b.p.d - a.p.d);
-  for (const { g, p } of list) {
-    const r = g.r * p.s;
-    if (r < 2) continue;
-    const haze = smoothstep(400, 2200, p.d);
-    const pulse = 0.75 + 0.25 * Math.sin(t * 3 + g.z * 0.01);
-    const alpha = clamp(1 - haze * 0.65, 0.2, 1);
-    const band = clamp(r * 0.16, 1.4, 14);
-    const base = g.passed ? COLORS.green : COLORS.gate;
-    const glow = ctx.createRadialGradient(p.x, p.y, r * 0.55, p.x, p.y, r * 1.35);
-    glow.addColorStop(0, 'rgba(255,170,70,0)');
-    glow.addColorStop(0.72, 'rgba(255,168,64,' + (0.24 * alpha * pulse).toFixed(3) + ')');
-    glow.addColorStop(1, 'rgba(255,150,50,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r * 1.35, 0, Math.PI * 2);
-    ctx.fill();
-    // ring body
-    ctx.strokeStyle = base;
-    ctx.globalAlpha = alpha;
-    ctx.lineWidth = band;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.stroke();
-    // inner highlight so the torus reads as a solid hoop
-    ctx.strokeStyle = g.passed ? '#bdf0c4' : COLORS.gateHot;
-    ctx.lineWidth = band * 0.34;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r - band * 0.32, Math.PI * 0.15, Math.PI * 0.85);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    if (p.d < 900) {
-      ctx.fillStyle = 'rgba(20,26,32,' + (alpha * 0.55) + ')';
-      const label = g.passed ? 'CLEARED' : 'GATE ' + (gates.indexOf(g) + 1);
-      ctx.font = 'bold 13px Helvetica, Arial, sans-serif';
-      const w2 = ctx.measureText(label).width + 14;
-      ctx.fillRect(p.x - w2 / 2, p.y - r - 30, w2, 18);
-      ctx.fillStyle = 'rgba(255,214,150,' + alpha + ')';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, p.x, p.y - r - 17);
     }
   }
 }

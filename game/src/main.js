@@ -4,7 +4,9 @@
 import { W, H, clamp, lerp, fmtTime } from './config.js';
 import { Input } from './input.js';
 import { makePlane, step, crashPlane } from './flight.js';
-import { makeCamera, updateCamera, project, paintSky, paintClouds, paintGround, paintTrees, paintRunway, paintGates } from './render.js';
+import { makeCamera, updateCamera, project, paintSky, paintClouds, paintGround, paintTrees } from './render.js';
+import { paintRunway, paintGates } from './runway.js';
+import { makeLight } from './light.js';
 import { startMission, updateMission, missionScore, nextGate, distanceToTarget, gatesLeft } from './missions.js';
 import { drawPanel } from './instruments.js';
 import * as hud from './hud.js';
@@ -33,6 +35,7 @@ class Game {
   constructor() {
     this.plane = makePlane();
     this.camera = makeCamera();
+    this.light = makeLight(10);   // the sortie flies in mid-morning light unless a shot says otherwise
     this.audio = audio;
     this.score = 0;
     this.t = 0;
@@ -117,23 +120,24 @@ class Game {
   draw(dt) {
     const cam = this.camera;
     const s = this.plane;
+    const lightState = this.light;
     ctx.save();
     if (cam.shake > 0.01) {
       const k = cam.shake * 9;
       ctx.translate((Math.random() - 0.5) * k, (Math.random() - 0.5) * k);
     }
-    paintSky(ctx, cam);
-    paintClouds(ctx, cam);
-    paintGround(ctx, cam);
-    paintRunway(ctx, cam);
-    paintTrees(ctx, cam);
-    paintGates(ctx, cam, this.mission.gates, this.t);
+    paintSky(ctx, cam, lightState);
+    paintClouds(ctx, cam, lightState);
+    paintGround(ctx, cam, lightState);
+    paintRunway(ctx, cam, lightState);
+    paintTrees(ctx, cam, lightState);
+    paintGates(ctx, cam, this.mission.gates, this.t, lightState);
     ctx.restore();
 
     // the aircraft itself, then the panel, then the HUD on top
     const anchor = project(cam, s.x, s.y, s.z);
-    drawAircraft(ctx, s, input.axis('rollLeft', 'rollRight'), this.t, anchor);
-    drawPanel(ctx, s, this.t);
+    drawAircraft(ctx, s, input.axis('rollLeft', 'rollRight'), this.t, anchor, lightState);
+    drawPanel(ctx, s, this.t, lightState);
     hud.drawHud(ctx, s, this.mission, this.t);
     if (s.stalled) hud.drawStallWarning(ctx, this.t);
     if (s.fuel < 22) hud.drawLowFuel(ctx, this.t);

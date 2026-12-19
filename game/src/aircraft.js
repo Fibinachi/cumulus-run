@@ -1,7 +1,8 @@
 // aircraft.js — draws the chase-view aircraft: fuselage, sweeping wing with live ailerons, canopy,
 // spinning prop disc, tail fin with registration, nav lights and the gear.
 
-import { clamp } from './config.js';
+import { clamp, rgb, mix3 } from './config.js';
+import { shadeKey } from './light.js';
 
 function poly(ctx, pts, fill, stroke, width = 1) {
   ctx.beginPath();
@@ -12,11 +13,28 @@ function poly(ctx, pts, fill, stroke, width = 1) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
 }
 
-const CREAM = '#f0ebdf';
-const CREAM_MID = '#e3dece';
-const CREAM_DARK = '#c6c1b0';
-const TEAL = '#2c7a81';
-const TEAL_DEEP = '#1b5158';
+// The paint is an albedo too: cream upper surfaces and a teal cheat line, each multiplied by the
+// world light so the same airframe reads cool grey-white at noon and honey-gold at sunset.
+function paintSet(l) {
+  const top = l ? shadeKey(l, 0.9) : [1, 1, 1];
+  const side = l ? shadeKey(l, 0.34) : [1, 1, 1];
+  const dark = l ? shadeKey(l, 0.12) : [1, 1, 1];
+  const c = (a, k) => rgb([a[0] * k[0], a[1] * k[1], a[2] * k[2]]);
+  return {
+    cream: c([250, 246, 232], top),
+    creamMid: c([232, 226, 208], top),
+    creamDark: c([186, 180, 158], side),
+    creamShade: c([150, 146, 132], dark),
+    teal: c([30, 132, 138], side),
+    tealDeep: c([18, 78, 88], dark),
+    tealLit: c([44, 158, 160], top),
+    glassA: c([150, 208, 224], top),
+    glassB: c([48, 96, 120], side),
+    glassC: c([16, 26, 34], dark),
+    outline: 'rgba(16,46,52,0.85)',
+  };
+}
+
 const OUTLINE = 'rgba(20,54,60,0.85)';
 
 /**
@@ -24,7 +42,12 @@ const OUTLINE = 'rgba(20,54,60,0.85)';
  * cowling go first, then the canopy and wing, then the fuselage running back toward the camera,
  * then the tailplane and finally the fin standing in front of everything at the bottom.
  */
-export function drawAircraft(ctx, s, aileron, t, anchor) {
+export function drawAircraft(ctx, s, aileron, t, anchor, l) {
+  const P = paintSet(l);
+  const CREAM = P.cream;
+  const CREAM_MID = P.creamMid;
+  const CREAM_DARK = P.creamDark;
+  const TEAL = P.teal;
   const tilt = clamp(s.roll, -1, 1);
   const bob = Math.sin(t * 1.9) * 1.2 - clamp(s.pitch, -1, 1) * 8;
   // the sprite sits where the aircraft actually projects, so the runway line runs through it
@@ -68,9 +91,9 @@ export function drawAircraft(ctx, s, aileron, t, anchor) {
 
   // ---------- canopy: dark glass sloping up to a windscreen bow, with a glint on the spine
   const glass = ctx.createLinearGradient(-14, -132, 12, -82);
-  glass.addColorStop(0, '#b6e0e9');
-  glass.addColorStop(0.45, '#3f6b7d');
-  glass.addColorStop(1, '#132029');
+  glass.addColorStop(0, P.glassA);
+  glass.addColorStop(0.45, P.glassB);
+  glass.addColorStop(1, P.glassC);
   poly(ctx, [[-14, -106], [14, -106], [17, -92], [9, -82], [-9, -82], [-17, -92]], glass, 'rgba(238,246,250,0.92)', 1.3);
   // rear window strap over the cabin
   ctx.strokeStyle = 'rgba(240,248,252,0.55)';
@@ -127,7 +150,7 @@ export function drawAircraft(ctx, s, aileron, t, anchor) {
     const tipX = side * span * 0.95;
     const lift = side > 0 ? defl : -defl;
     poly(ctx, [[hx, -38], [tipX, -32], [tipX, -40 + lift], [hx, -44 + lift * 0.4]],
-      '#e0dbcc', 'rgba(22,62,68,0.55)', 1);
+      CREAM_MID, 'rgba(22,62,68,0.55)', 1);
   }
 
   // ---------- wingtip nav lights, port red and starboard green, with a soft halo
@@ -146,8 +169,8 @@ export function drawAircraft(ctx, s, aileron, t, anchor) {
   const bodyGrad = ctx.createLinearGradient(-30, 0, 30, 0);
   bodyGrad.addColorStop(0, CREAM_DARK);
   bodyGrad.addColorStop(0.26, CREAM_MID);
-  bodyGrad.addColorStop(0.7, '#f7f3e8');
-  bodyGrad.addColorStop(1, '#cbc6b6');
+  bodyGrad.addColorStop(0.7, CREAM);
+  bodyGrad.addColorStop(1, P.creamShade);
   poly(ctx, [
     [-13, -106], [13, -106], [16, -84], [22, -40], [26, 10], [26, 52], [20, 78],
     [-20, 78], [-26, 52], [-26, 10], [-22, -40], [-16, -84],

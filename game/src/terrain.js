@@ -80,34 +80,47 @@ export function fieldPatch(x, z) {
   const fu = u - i * cell;
   const fv = v - j * cell;
   const edge = Math.min(fu, cell - fu, fv, cell - fv);
-  const kind = Math.floor(hash2(i, j) * 6);
+  const kind = Math.floor(hash2(i, j) * 8);
   // a sub-row of the field gets a slightly different crop, like strips of ploughing
   const strip = hash2(i * 2.3, j * 1.7) > 0.55 ? Math.floor((fv / cell) * 5) % 2 : 0;
   return { kind, edge, strip, key: i * 131.1 + j * 71.7 };
 }
 
+// Albedos, not final colours: the renderer multiplies these by the world light before they hit
+// the canvas, so every entry here is read as "how much of the sun does this crop return".
 const FIELD_COLOURS = [
-  [122, 156, 84],   // young pasture
-  [150, 172, 88],   // hay
-  [112, 148, 76],   // dark grass
-  [172, 176, 104],  // stubble
-  [96, 132, 74],    // meadow
-  [156, 148, 96],   // ploughed
+  [128, 202, 46],   // young pasture
+  [190, 204, 40],   // hay, hot yellow
+  [66, 172, 46],    // dark grass
+  [208, 186, 46],   // stubble
+  [36, 152, 60],    // meadow
+  [184, 122, 44],   // ploughed earth
+  [102, 190, 58],   // rye
+  [150, 208, 52],   // lucerne, the bright one
 ];
-const HEDGE = [66, 92, 58];
+const HEDGE = [34, 96, 30];
 
 export function groundColour(x, z, h) {
   if (h < WATER_LEVEL + 0.3) {
     const deep = smoothstep(WATER_LEVEL + 0.3, WATER_LEVEL - 6, h);
-    return [78 - deep * 22, 132 - deep * 34, 152 - deep * 34];
+    return [30 - deep * 10, 128 - deep * 30, 196 - deep * 18];
   }
   const p = fieldPatch(x, z);
   const base = FIELD_COLOURS[p.kind];
-  const shade = 0.94 + p.strip * 0.1;
+  const shade = 0.92 + p.strip * 0.12;
   if (p.edge < 3.5) return [HEDGE[0] * shade, HEDGE[1] * shade, HEDGE[2] * shade];
-  // the river valley and the beach read as their own ground
-  if (h < 0.4) return [104, 132, 148];
-  if (h < 1.6) return [196, 182, 142];
+  // the mown apron around the strip: pasture with mower stripes, so the near ground beside the
+  // runway reads as tended grass instead of one flat slab of green
+  const across = smoothstep(190, 34, Math.abs(x - RUNWAY.x));
+  const along = smoothstep(RUNWAY.z0 - 190, RUNWAY.z0 - 50, z) * smoothstep(RUNWAY.z1 + 190, RUNWAY.z1 + 50, z);
+  if (across * along > 0.35) {
+    const mow = Math.sin((z + x * 0.35) / 11) > 0 ? 1 : 0.86;
+    return [98 * mow, 172 * mow, 58 * mow];
+  }
+  // the river valley, the sand and the bare rock on the high ridge read as their own ground
+  if (h < -0.2) return [120, 158, 152];
+  if (h < 1.6) return [222, 204, 152];
+  if (h > 78) return [176, 168, 140];
   return [base[0] * shade, base[1] * shade, base[2] * shade];
 }
 
