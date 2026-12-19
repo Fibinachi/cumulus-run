@@ -18,8 +18,8 @@ export const MISSIONS = [
       'Score: one gate, plus a time bonus.'],
     setup() {
       return {
-        gates: [gate(RUNWAY.x, 40, 700, 30)],
-        target: { x: RUNWAY.x, z: 700, label: 'DEPARTURE GATE' },
+        gates: [gate(RUNWAY.x, 96, 780, 40)],
+        target: { x: RUNWAY.x, z: 800, label: 'DEPARTURE GATE' },
         timeBonus: 0,
       };
     },

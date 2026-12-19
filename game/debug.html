@@ -1,9 +1,0 @@
-<!doctype html><html><body style="margin:0;background:#204060"><canvas id="c" width="1280" height="720"></canvas>
-<script type="module">
-import { paintTrees, makeCamera } from './src/render.js';
-const ctx=document.getElementById('c').getContext('2d');
-ctx.fillStyle='#3a6b40'; ctx.fillRect(0,0,1280,720);
-const cam=makeCamera(); cam.x=300; cam.y=70; cam.z=900; cam.heading=0.05;
-paintTrees(ctx,cam);
-window.__shotReady=true;
-</script></body></html>

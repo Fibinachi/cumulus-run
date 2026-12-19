@@ -175,7 +175,6 @@ const seed = Number(params.get('seed') ?? '1');
 if (shot && SHOT_GOALS[shot]) {
   input.autopilot = true;
   SHOT_GOALS[shot](game, seed);
-  game.toastT = 0;
   game.draw(0);
   window.__shotReady = true;
 } else {

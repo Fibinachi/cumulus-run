@@ -15,8 +15,9 @@ export function makeCamera() {
 // twitchy stick never snaps the horizon around.
 export function updateCamera(cam, s, dt) {
   const trail = 34;
-  const tx = s.x - Math.sin(s.heading) * trail;
-  const tz = s.z - Math.cos(s.heading) * trail;
+  const shoulder = 9;   // camera sits a little to the right of the aircraft's spine
+  const tx = s.x - Math.sin(s.heading) * trail + Math.cos(s.heading) * shoulder;
+  const tz = s.z - Math.cos(s.heading) * trail - Math.sin(s.heading) * shoulder;
   const k = clamp(dt * 4.2, 0, 1);
   cam.x = lerp(cam.x, tx, k);
   cam.z = lerp(cam.z, tz, k);
@@ -304,6 +305,17 @@ export function paintRunway(ctx, cam) {
   const num = (ox, oz, w, l) => block(ox, oz, w, l, '#eceae0');
   for (const [ox, oz, w, l] of [[-13, 22, 8, 2.2], [-13, 22, 2.2, 6], [-13, 26, 8, 2.2], [-7.2, 27, 2.2, 6], [-13, 32, 8, 2.2]]) num(ox, oz, w, l);
   for (const [ox, oz, w, l] of [[2, 22, 2.2, 12], [8.8, 22, 2.2, 12], [2, 22, 9, 2.2], [2, 31.8, 9, 2.2]]) num(ox, oz, w, l);
+  // aiming point bars: two heavy blocks a third of the way down, the classic visual reference
+  block(-7.5, z0 + 150, 5, 26, '#eceae0');
+  block(2.5, z0 + 150, 5, 26, '#eceae0');
+  // far threshold: the "27" designator and piano keys at the north end
+  for (let i = 0; i < 9; i++) {
+    if (i === 4) continue;
+    const off = -width / 2 + 5 + i * ((width - 10) / 9);
+    block(off, z1 - 18, 2.4, 13, '#e3e0d5');
+  }
+  for (const [ox, oz, w, l] of [[-13, z1 - 54, 8, 2.2], [-13, z1 - 54, 2.2, 6], [-13, z1 - 50, 8, 2.2], [-7.2, z1 - 49, 2.2, 6], [-13, z1 - 44, 8, 2.2]]) block(ox, oz, w, l, '#e3e0d5');
+  for (const [ox, oz, w, l] of [[2, z1 - 54, 2.2, 12], [8.8, z1 - 54, 2.2, 12], [2, z1 - 54, 9, 2.2], [2, z1 - 44.2, 9, 2.2]]) block(ox, oz, w, l, '#e3e0d5');
   // touchdown zebras past the numbers
   for (let i = 0; i < 5; i++) {
     const off = -width / 2 + 6 + i * 6.2;
