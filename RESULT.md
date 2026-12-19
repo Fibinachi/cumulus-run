@@ -84,8 +84,9 @@ Six commits. The last commit that changes the game itself is
     f623a8a1fce9756d5be4b1c39de94b1ff310d6fa
     "Centre the chase camera on the airframe, anchor the sprite to its projection, correct runway designators"
 
-and the commit that adds this report sits on top of it, so `git rev-parse HEAD` names the report
-commit.
+and the commit that adds this report sits on top of it. `git rev-parse HEAD` at hand-off is
+
+    323a2a2f5daca7d68d2f0519e3b2ef57c5e5e251
 
 Everything in `BRIEF.md` is done. Nothing is known to be unfinished. Not attempted by instruction:
 no `git push`, no make.fun submit.
