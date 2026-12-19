@@ -28,10 +28,11 @@ export function drawAircraft(ctx, s, aileron, t) {
   const tilt = clamp(s.roll, -1, 1);
   const bob = Math.sin(t * 1.9) * 1.2 - clamp(s.pitch, -1, 1) * 8;
   const cx = 640 - tilt * 24;
-  const cy = 442 + bob;
+  const cy = 436 + bob;
 
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(1.26, 1.26);
   ctx.rotate(-tilt * 0.34 + Math.sin(t * 0.8) * 0.008);
 
   // ---------- far end: propeller disc and spinner

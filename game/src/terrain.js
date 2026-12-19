@@ -1,108 +1,130 @@
-// terrain.js — the world height field: hills, coastline, river, runway flattening and hashed field patches.
+// terrain.js — the world height field: coastline, meandering river, rolling hills, the flattened
+// runway apron, field patchwork and the tree scatter. All pure functions of world x, z.
 
 import { hash2, clamp, smoothstep, lerp } from './config.js';
 
-const HILLS = [
-  // amp, wavelength, phase
-  [26, 900, 0.4],
-  [14, 430, 2.1],
-  [7, 190, 4.7],
-  [3.2, 96, 1.3],
-];
+export const WATER_LEVEL = -2.5;
+export const RUNWAY = { x: 300, z0: 120, z1: 520, width: 40 };
 
-export const WATER_LEVEL = -2;
+// The runway lies along z at x = 300, so the whole course runs north; the coastline runs roughly
+// north too, out to the west, and the hills climb away to the east.
+const COAST_X = -820;
 
-const h2 = (x, y) => hash2(x, y);
-
-function hillProfile(x, z) {
-  let v = 0;
-  for (const [amp, wl, ph] of HILLS) {
-    v += amp * (0.62 * Math.sin(x / wl + ph) * Math.cos(z / (wl * 0.74) - ph * 0.6)
-      + 0.38 * Math.sin((x + z) / (wl * 1.37) + ph * 1.9));
-  }
-  return v;
+function coastX(z) {
+  // the shoreline meanders as it runs north
+  return COAST_X + 120 * Math.sin(z / 1300) + 46 * Math.sin(z / 380 + 1.1);
 }
 
-// Coast: land to the east (+z), open water to the west. The shoreline meanders a little.
-function coastShift(x) {
-  return 250 + 110 * Math.sin(x / 1500) + 45 * Math.sin(x / 410 + 1.7);
+function coastInfluence(x, z) {
+  // 0 inland, 1 out at sea: a soft shelf about 200 units wide where the beach sits
+  return smoothstep(coastX(z) + 210, coastX(z) - 20, x);
 }
 
-// The river runs roughly along x, cutting a valley across the land.
-function riverCentre(x) {
-  return 160 + 90 * Math.sin(x / 780 + 0.9) + 26 * Math.sin(x / 240);
+// The river: a valley cutting north-south across the land, crossed on the gate run.
+function riverX(z) {
+  return -210 + 240 * Math.sin(z / 780 + 0.6) + 70 * Math.sin(z / 260 + 2.2);
 }
 
-function riverDepth(x, z) {
-  const d = Math.abs(z - riverCentre(x));
-  const width = 34 + 14 * Math.sin(x / 300);
-  if (d > width) return 0;
-  return -6 * smoothstep(width, width * 0.35, d);
+function riverCut(x, z) {
+  const d = Math.abs(x - riverX(z));
+  const width = 30 + 12 * Math.sin(z / 320);
+  if (d > width * 2.4) return 0;
+  const bed = -7 * smoothstep(width * 2.2, width * 0.25, d);
+  // banks rise gently back up away from the water
+  return bed - 3 * smoothstep(width * 2.4, width, d);
 }
 
-export function landHeight(x, z) {
-  const cs = coastShift(x);
-  const sea = smoothstep(cs + 40, cs - 210, z);   // 0 on land, 1 out at sea
-  let h = hillProfile(x, z);
-  h = h * (1 - sea * 0.96) - sea * 9;
-  // a gentle rise toward the north so the ridge survey point sits up high
-  h += 10 * smoothstep(60, 340, z) * smoothstep(-4000, 800, x) * 0.6;
-  h += 7 * Math.sin(x / 2100) * smoothstep(cs, cs - 120, z);
-  h += riverDepth(x, z);
+function hills(x, z) {
+  let h = 0;
+  // big rolling shapes
+  h += 26 * Math.sin(x / 900 + 0.5) * Math.cos(z / 1100 - 0.3);
+  h += 20 * Math.sin((x + z) / 640 + 1.9);
+  // the eastern ridge that the survey waypoint sits on
+  h += 46 * smoothstep(200, 900, x) * smoothstep(-600, 600, z);
+  // medium and small detail
+  h += 11 * Math.sin(x / 260 - 0.7) * Math.cos(z / 310 + 1.4);
+  h += 5.5 * Math.sin((x * 0.7 - z * 0.9) / 150 + 0.2);
+  h += 2.4 * Math.sin((x * 1.3 + z) / 78 + 3.1);
   return h;
 }
 
-// The runway lies along z at x = 300, from z = 120 to z = 500, flat at y = 0, with
-// the ground easing away from the strip so the threshold sits in a mown apron.
-export const RUNWAY = { x: 300, z0: 120, z1: 500, width: 40 };
+export function landHeight(x, z) {
+  const sea = coastInfluence(x, z);
+  let h = hills(x, z);
+  // inland height lifts slightly going north so the horizon has a ridge line
+  h += 12 * smoothstep(200, 2600, z);
+  h += riverCut(x, z);
+  // blend down into the sea, and add a dune berm right at the shoreline
+  h = lerp(h, -11, sea);
+  h += 3.4 * Math.sin(sea * Math.PI) * smoothstep(-0.2, 0.6, Math.sin(x / 300));
+  return h;
+}
 
+// The runway and a mown apron around it are dead flat, easing into the land at the edges.
 export function surfaceHeight(x, z) {
   let h = landHeight(x, z);
-  const across = smoothstep(160, 34, Math.abs(x - RUNWAY.x));
-  const along = smoothstep(RUNWAY.z0 - 150, RUNWAY.z0 - 40, z) * smoothstep(RUNWAY.z1 + 150, RUNWAY.z1 + 40, z);
+  const across = smoothstep(190, 34, Math.abs(x - RUNWAY.x));
+  const along = smoothstep(RUNWAY.z0 - 190, RUNWAY.z0 - 50, z) * smoothstep(RUNWAY.z1 + 190, RUNWAY.z1 + 50, z);
   const strip = across * along;
   if (strip > 0) h = lerp(h, 0, strip);
   return h;
 }
 
-// Field patchwork: quantised rotated cells, each with a stable colour index and a hedge border.
+// Field patchwork: rotated rectangular cells, each with a stable crop colour and a hedge border.
 export function fieldPatch(x, z) {
-  const u = x * 0.86 + z * 0.5;
-  const v = -x * 0.5 + z * 0.86;
-  const cell = 128;
+  const u = x * 0.9 + z * 0.44;
+  const v = -x * 0.44 + z * 0.9;
+  const cell = 190;
   const i = Math.floor(u / cell);
   const j = Math.floor(v / cell);
   const fu = u - i * cell;
   const fv = v - j * cell;
   const edge = Math.min(fu, cell - fu, fv, cell - fv);
-  const kind = Math.floor(h2(i, j) * 6);
-  return { kind, edge, key: i * 131.1 + j * 71.7 };
+  const kind = Math.floor(hash2(i, j) * 6);
+  // a sub-row of the field gets a slightly different crop, like strips of ploughing
+  const strip = hash2(i * 2.3, j * 1.7) > 0.55 ? Math.floor((fv / cell) * 5) % 2 : 0;
+  return { kind, edge, strip, key: i * 131.1 + j * 71.7 };
 }
 
-export function treeAt(x, z, h) {
-  const cx = Math.floor(x / 22);
-  const cz = Math.floor(z / 22);
-  const r = h2(cx * 3.1, cz * 5.7);
-  if (r > 0.14) return null;
-  if (h < 1.6 || h > 44) return null;
-  if (Math.abs(x - 300) < 170) return null;
-  const px = cx * 22 + h2(cx, cz + 9) * 20;
-  const pz = cz * 22 + h2(cx + 9, cz) * 20;
-  return { x: px, z: pz, h: surfaceHeight(px, pz), size: 0.7 + h2(cx + 3, cz + 4) * 0.9 };
-}
-
-// The colour family for a patch of ground, chosen from patch kind and height.
 const FIELD_COLOURS = [
-  [116, 150, 78], [146, 168, 82], [124, 158, 70], [166, 174, 96], [100, 138, 74], [152, 148, 92],
+  [122, 156, 84],   // young pasture
+  [150, 172, 88],   // hay
+  [112, 148, 76],   // dark grass
+  [172, 176, 104],  // stubble
+  [96, 132, 74],    // meadow
+  [156, 148, 96],   // ploughed
 ];
+const HEDGE = [66, 92, 58];
 
 export function groundColour(x, z, h) {
-  if (h < WATER_LEVEL + 0.4) return [92, 128, 150];
+  if (h < WATER_LEVEL + 0.3) {
+    const deep = smoothstep(WATER_LEVEL + 0.3, WATER_LEVEL - 6, h);
+    return [78 - deep * 22, 132 - deep * 34, 152 - deep * 34];
+  }
   const p = fieldPatch(x, z);
   const base = FIELD_COLOURS[p.kind];
-  const shade = clamp(1 + (h / 60) * 0.22, 0.86, 1.16);
-  if (p.edge < 4) return [70 + shade * 6, 100, 62];   // hedgerows between fields
-  const river = riverDepth(x, z) < -1.5;
-  if (river) return [96, 132, 154];
+  const shade = 0.94 + p.strip * 0.1;
+  if (p.edge < 3.5) return [HEDGE[0] * shade, HEDGE[1] * shade, HEDGE[2] * shade];
+  // the river valley and the beach read as their own ground
+  if (h < 0.4) return [104, 132, 148];
+  if (h < 1.6) return [196, 182, 142];
   return [base[0] * shade, base[1] * shade, base[2] * shade];
+}
+
+/** One tree per try, or nothing: sparse woods, hedgerows and clumps on the open fields. */
+export function treeAt(x, z, h) {
+  const cell = 26;
+  const cx = Math.floor(x / cell);
+  const cz = Math.floor(z / cell);
+  const r = hash2(cx * 3.1, cz * 5.7);
+  if (r > 0.42) return null;
+  if (h < 1.8 || h > 96) return null;
+  if (Math.abs(x - RUNWAY.x) < 150 && z > -40 && z < 660) return null;
+  // clumping: a second hash decides whether this cell is woodland or a lone tree
+  const wooded = hash2(Math.floor(cx / 4) * 1.7, Math.floor(cz / 4) * 2.9) > 0.62;
+  if (!wooded && r > 0.13) return null;
+  const px = cx * cell + hash2(cx, cz + 9) * (cell - 3);
+  const pz = cz * cell + hash2(cx + 9, cz) * (cell - 3);
+  const size = 0.8 + hash2(cx + 3, cz + 4) * 1.1;
+  return { x: px, z: pz, h: surfaceHeight(px, pz), size };
 }

@@ -89,108 +89,142 @@ export function paintClouds(ctx, cam) {
   }
 }
 
-// --- ground: bands of quads, far to near, each split across the view so shading reads -----
-const LOOK_DOWN = -84;   // the chase camera looks slightly down; the horizon sits high
-const BAND = 22;
-const FAR = 1150;
-const SIDE = 640;
-const CELL = 46;
+// --- ground: bands of quads, far to near. Each band is sampled across the view in even screen
+// --- steps so near ground gets detail and far ground stays cheap; slope shading makes the hills
+const LOOK_DOWN = -96;   // the chase camera looks slightly down; the horizon sits high
+const BAND = 14;
+const FAR = 1500;
+const NEAR = 22;
+const SAMPLES = 84;
 
-function bandPoint(cam, u, z, ch, sh, zoom, pitchPx) {
-  const wx = cam.x + u * ch + z * sh;
-  const wz = cam.z - u * sh + z * ch;
+function bandSample(cam, u, depth, ch, sh, pitchPx) {
+  const wx = cam.x + u * ch + depth * sh;
+  const wz = cam.z - u * sh + depth * ch;
   const h = surfaceHeight(wx, wz);
-  return {
-    sx: W / 2 + u * zoom,
-    sy: H / 2 - (h - cam.y) * zoom + pitchPx,
-    wx, wz, h,
-  };
+  const zoom = FOCAL / depth;
+  return { sx: W / 2 + u * zoom, sy: H / 2 - (h - cam.y) * zoom + pitchPx, wx, wz, h, depth };
 }
 
 export function paintGround(ctx, cam) {
   const ch = Math.cos(-cam.heading), sh = Math.sin(-cam.heading);
   const pitchPx = cam.pitch * 420 + LOOK_DOWN;
-  const cols = Math.ceil((SIDE * 2) / CELL);
-  const rows = Math.floor(FAR / BAND);
-  for (let r = rows; r >= 0; r--) {
-    const z0 = 26 + r * BAND;
-    const z1 = z0 + BAND;
-    const zoom0 = FOCAL / z0, zoom1 = FOCAL / z1;
-    const hazeT = smoothstep(150, FAR, z0);
-    const rowsLit = 0.88 + 0.22 * clamp(1 - r / rows, 0, 1);
-    let a = null;
-    for (let c = 0; c <= cols; c++) {
-      const u = -SIDE + c * CELL;
-      const b = bandPoint(cam, u, z0, ch, sh, zoom0, pitchPx);
+  // depth bands spaced geometrically: dense near the camera, sparse at the horizon
+  const rows = 78;
+  const depths = [];
+  for (let r = 0; r <= rows; r++) depths.push(NEAR * Math.pow(FAR / NEAR, r / rows));
+  const widthAt = (d) => (W / 2 + 240) * d / FOCAL;   // enough world width to fill the view
+  for (let r = rows; r > 0; r--) {
+    const d0 = depths[r - 1], d1 = depths[r];
+    const w0 = widthAt(d0);
+    const hazeT = smoothstep(350, FAR, d0);
+    const nearLit = 0.86 + 0.2 * clamp(1 - d0 / FAR, 0, 1);
+    let a = null, a2 = null;
+    for (let c = 0; c <= SAMPLES; c++) {
+      const u = -w0 + (2 * w0 * c) / SAMPLES;
+      const b = bandSample(cam, u, d0, ch, sh, pitchPx);
       if (a) {
-        const a2 = bandPoint(cam, -SIDE + (c - 1) * CELL, z1, ch, sh, zoom1, pitchPx);
-        const b2 = bandPoint(cam, u, z1, ch, sh, zoom1, pitchPx);
-        const mx = (a.wx + b.wx + a2.wx + b2.wx) / 4;
-        const mz = (a.wz + b.wz + a2.wz + b2.wz) / 4;
-        const col = groundColour(mx, mz, (a.h + b.h + a2.h + b2.h) / 4);
-        // slope shading from the north face of this cell: a rising cell catches the sun
-        const rise = (a.h + b.h) / 2 - (a2.h + b2.h) / 2;
-        const sun = 0.86 + clamp(rise / 8, -0.22, 0.26);
-        const lit = [col[0] * sun * rowsLit, col[1] * sun * rowsLit, col[2] * sun * rowsLit];
-        ctx.fillStyle = rgb(mix3(lit, HAZE, hazeT * 0.78));
+        const w1 = widthAt(d1);
+        const u2 = -w1 + (2 * w1 * (c - 1)) / SAMPLES;
+        const a2b = bandSample(cam, u2, d1, ch, sh, pitchPx);
+        const b2 = bandSample(cam, -w1 + (2 * w1 * c) / SAMPLES, d1, ch, sh, pitchPx);
+        const mx = (a.wx + b.wx + a2b.wx + b2.wx) / 4;
+        const mz = (a.wz + b.wz + a2b.wz + b2.wz) / 4;
+        const mh = (a.h + b.h + a2b.h + b2.h) / 4;
+        const col = groundColour(mx, mz, mh);
+        // slope shading: a face rising away from the sun goes darker, falling catches light
+        const rise = ((a.h + b.h) / 2 - (a2b.h + b2.h) / 2) / Math.max(1, d1 - d0) * 60;
+        const sun = 0.82 + clamp(rise, -0.2, 0.26) + clamp((mh - 30) / 300, -0.04, 0.06);
+        const lit = [col[0] * sun * nearLit, col[1] * sun * nearLit, col[2] * sun * nearLit];
+        const fill = rgb(mix3(lit, HAZE, hazeT * 0.8));
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(a.sx, a.sy);
         ctx.lineTo(b.sx, b.sy);
         ctx.lineTo(b2.sx, b2.sy);
-        ctx.lineTo(a2.sx, a2.sy);
+        ctx.lineTo(a2b.sx, a2b.sy);
         ctx.closePath();
         ctx.fill();
-        // water: a flat lighter tone where the cell sits below the waterline
-        if ((a.h + b.h + a2.h + b2.h) / 4 < WATER_LEVEL) {
-          ctx.fillStyle = 'rgba(210,232,240,' + (0.06 + 0.1 * (1 - hazeT)) + ')';
-          ctx.fill();
-        }
+        ctx.stroke();
+        // water: a flat bright sheen on the cells that sit below the waterline
+
       }
       a = b;
     }
   }
 }
 
-// --- trees: billboarded low-poly cones, drawn far to near after the ground ----------------
+// --- trees: billboarded low-poly cones and round crowns, painted far to near after the ground
+const TREE_CELL = 26;
+const TREE_RANGE = 900;
+
 export function paintTrees(ctx, cam) {
-  const px = [];
-  const step = 34;
-  const range = 640;
-  const gx = Math.floor(cam.x / step), gz = Math.floor(cam.z / step);
-  for (let ix = -range / step; ix <= range / step; ix++) {
-    for (let iz = 0; iz <= range / step; iz++) {
-      const wx = (gx + ix) * step, wz = (gz + iz) * step;
-      const t = treeAt(wx, wz, surfaceHeight(wx, wz));
+  const list = [];
+  const r = Math.ceil(TREE_RANGE / TREE_CELL);
+  const cx = Math.round(cam.x / TREE_CELL);
+  const cz = Math.round(cam.z / TREE_CELL);
+  for (let ix = cx - r; ix <= cx + r; ix++) {
+    for (let iz = cz - r; iz <= cz + r + 6; iz++) {
+      const wx = ix * TREE_CELL, wz = iz * TREE_CELL;
+      const h = surfaceHeight(wx, wz);
+      const t = treeAt(wx, wz, h);
       if (!t) continue;
       const p = project(cam, t.x, t.h, t.z);
-      if (!p || p.d > 720) continue;
+      if (!p || p.d > TREE_RANGE) continue;
       p.size = t.size;
-      px.push(p);
+      p.seed = ix * 7 + iz * 13;
+      list.push(p);
     }
   }
-  px.sort((m, n) => n.d - m.d);
-  for (const p of px) {
-    const s = clamp(p.s * p.size * 0.9, 1.2, 30);
-    const haze = smoothstep(180, 760, p.d);
-    const trunk = rgb(mix3([64, 58, 44], HAZE, haze * 0.7));
-    const leaf = rgb(mix3([46, 96, 58], HAZE, haze * 0.7));
-    const leafLit = rgb(mix3([66, 124, 70], HAZE, haze * 0.7));
+  list.sort((m, n) => n.d - m.d);
+  for (const p of list) {
+    const s = clamp(p.s * p.size * 9, 1.6, 40);
+    const haze = smoothstep(120, TREE_RANGE, p.d);
+    const trunk = rgb(mix3([72, 62, 46], HAZE, haze * 0.72));
+    const crown = mix3([44, 96, 56], HAZE, haze * 0.72);
+    const lit = mix3([76, 138, 76], HAZE, haze * 0.72);
+    const shadow = mix3([30, 66, 42], HAZE, haze * 0.72);
     ctx.fillStyle = trunk;
-    ctx.fillRect(p.x - s * 0.12, p.y - s * 0.9, s * 0.24, s * 0.9);
-    ctx.fillStyle = leaf;
-    ctx.beginPath();
-    ctx.moveTo(p.x - s * 0.62, p.y - s * 0.7);
-    ctx.lineTo(p.x, p.y - s * 2.3);
-    ctx.lineTo(p.x + s * 0.62, p.y - s * 0.7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = leafLit;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y - s * 2.3);
-    ctx.lineTo(p.x + s * 0.62, p.y - s * 0.7);
-    ctx.lineTo(p.x + s * 0.1, p.y - s * 0.7);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillRect(p.x - s * 0.11, p.y - s * 0.8, s * 0.22, s * 0.8);
+    if (p.seed % 3 === 0) {
+      // round-crowned broadleaf
+      ctx.fillStyle = shadow;
+      ctx.beginPath();
+      ctx.ellipse(p.x + s * 0.16, p.y - s * 1.22, s * 0.66, s * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = crown;
+      ctx.beginPath();
+      ctx.ellipse(p.x - s * 0.1, p.y - s * 1.35, s * 0.6, s * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = lit;
+      ctx.beginPath();
+      ctx.ellipse(p.x - s * 0.2, p.y - s * 1.5, s * 0.34, s * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // conifer: two stacked cones with a lit face
+      ctx.fillStyle = crown;
+      ctx.beginPath();
+      ctx.moveTo(p.x - s * 0.5, p.y - s * 0.75);
+      ctx.lineTo(p.x, p.y - s * 2.15);
+      ctx.lineTo(p.x + s * 0.5, p.y - s * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = lit;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - s * 2.15);
+      ctx.lineTo(p.x + s * 0.5, p.y - s * 0.75);
+      ctx.lineTo(p.x + s * 0.08, p.y - s * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = shadow;
+      ctx.beginPath();
+      ctx.moveTo(p.x - s * 0.5, p.y - s * 0.75);
+      ctx.lineTo(p.x - s * 0.02, p.y - s * 0.75);
+      ctx.lineTo(p.x, p.y - s * 1.9);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 }
 

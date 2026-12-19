@@ -1,11 +1,9 @@
-<!doctype html><html><body style="margin:0;background:#2b3a46"><canvas id="c" width="1280" height="720"></canvas>
+<!doctype html><html><body style="margin:0;background:#204060"><canvas id="c" width="1280" height="720"></canvas>
 <script type="module">
-import { drawAircraft } from './src/aircraft.js';
-const ctx = document.getElementById('c').getContext('2d');
-const g = ctx.createLinearGradient(0, 0, 0, 720);
-g.addColorStop(0, '#7fa9c8'); g.addColorStop(1, '#4a6a54');
-ctx.fillStyle = g; ctx.fillRect(0, 0, 1280, 720);
-const roll = Number(new URLSearchParams(location.search).get('roll') ?? 0);
-drawAircraft(ctx, { roll, pitch: 0.05, rpm: 2000, propAngle: 0.6, gearDown: true }, roll * 0.8, 0.2);
-window.__shotReady = true;
+import { paintTrees, makeCamera } from './src/render.js';
+const ctx=document.getElementById('c').getContext('2d');
+ctx.fillStyle='#3a6b40'; ctx.fillRect(0,0,1280,720);
+const cam=makeCamera(); cam.x=300; cam.y=70; cam.z=900; cam.heading=0.05;
+paintTrees(ctx,cam);
+window.__shotReady=true;
 </script></body></html>
