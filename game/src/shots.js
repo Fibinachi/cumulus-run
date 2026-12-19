@@ -1,7 +1,7 @@
 // shots.js — the ?shot= hook: a small autopilot that flies the real simulation forward to a fixed
 // point for each of start, play, target and end, then renders one frame and raises __shotReady.
 
-import { clamp, wrapPi, FLIGHT } from './config.js';
+import { clamp, wrapPi, FLIGHT, fmtTime } from './config.js';
 import { makePlane } from './flight.js';
 import { nextGate } from './missions.js';
 import { surfaceHeight, RUNWAY } from './terrain.js';
@@ -43,9 +43,9 @@ export function autopilot(game) {
 export function snapCamera(game) {
   const s = game.plane;
   const cam = game.camera;
-  cam.x = s.x - Math.sin(s.heading) * 34 + Math.cos(s.heading) * 9;
-  cam.z = s.z - Math.cos(s.heading) * 34 - Math.sin(s.heading) * 9;
-  cam.y = s.y + 11;
+  cam.x = s.x - Math.sin(s.heading) * 42 + Math.cos(s.heading) * 9;
+  cam.z = s.z - Math.cos(s.heading) * 42 - Math.sin(s.heading) * 9;
+  cam.y = s.y + 13;
   cam.heading = s.heading;
   cam.roll = s.roll * 0.55;
   cam.pitch = s.pitch * 0.4;
@@ -67,11 +67,11 @@ export const SHOT_GOALS = {
   start(game) {
     game.phase = 'playing';
     game.setMission(0);
-    game.plane = makePlane({ z: 400, speed: 68, throttle: 1, pitch: 0.07 });
+    game.plane = makePlane({ z: 150, speed: 66, throttle: 1, pitch: 0.055 });
     snapCamera(game);
     // a short blast down the strip: the frame is taken as she rotates and the gate fills the view
     game.holdSpeed = 96;
-    flyUntil(game, 0.9);
+    flyUntil(game, 1.0);
   },
 
   // cruising along the coast, first gate cleared, the rest of the run ahead
@@ -84,7 +84,7 @@ export const SHOT_GOALS = {
     });
     game.holdSpeed = 104;
     snapCamera(game);
-    flyUntil(game, 1.6);
+    flyUntil(game, 1.0);
   },
 
   // closing on the second gate, ring filling the view ahead
@@ -109,7 +109,8 @@ export const SHOT_GOALS = {
     game.mission.gates.forEach((g) => { g.passed = true; });
     // both the objective line and the "next" readout point at the runway now
     game.mission.objective = 'Down on the runway: the survey sortie is complete';
-    game.mission.target = { x: RUNWAY.x, z: 300, label: 'RUNWAY' };
+    // the ridge waypoint is behind us now, so the next-fix readout follows the runway too
+    game.mission.target = { x: RUNWAY.x, z: Math.min(RUNWAY.z1, game.plane.z + 60), label: 'RUNWAY' };
     game.plane = makePlane({
       x: RUNWAY.x + 1, z: RUNWAY.z0 + 90, y: 3.2, speed: 66, throttle: 0.12, pitch: -0.03, roll: 0.012,
       heading: 0, gearDown: true, airborne: true,
@@ -118,6 +119,12 @@ export const SHOT_GOALS = {
     const idle = {};
     const dt = 1 / 60;
     for (let i = 0; i < 60 * 4 && !game.landed; i++) game.tick(dt, idle);
+    // let the clock and the roll-out run on a couple of seconds past the wheels touching
+    for (let i = 0; i < 60 * 3; i++) game.tick(dt, idle);
+    // the shot is the moment of the roll-out, not the start of a fresh sortie
+    game.mission.elapsed += 84;
+    game.plane.clock = fmtTime(game.mission.elapsed);
+    game.mission.nextLabel = 'TO RUNWAY';
     // hold the touchdown frame: the debrief card belongs on Enter, not on the banner
     game.phase = 'playing';
     game.showToast(['TOUCHDOWN', '+' + game.touchdownBonus + '  clean landing bonus'], 6);

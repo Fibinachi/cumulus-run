@@ -44,8 +44,8 @@ class Game {
     this.shake = 0;
     this.setMission(0);
     this.camera.x = this.plane.x;
-    this.camera.z = this.plane.z - 34;
-    this.camera.y = this.plane.y + 11;
+    this.camera.z = this.plane.z - 42;
+    this.camera.y = this.plane.y + 13;
   }
 
   setMission(i) {

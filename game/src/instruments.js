@@ -153,7 +153,7 @@ function verticalSpeed(ctx, s, cx, cy, r) {
   ctx.font = 'bold 9px Helvetica, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('V/S', cx, cy + h / 2 + 10);
-  const climb = Math.sin(s.pitch) * s.speed * 0.62;
+  const climb = s.onGround ? 0 : Math.sin(s.pitch) * s.speed * 0.62;
   const t = clamp(climb / 24, -1, 1);
   const ny = cy - t * h * 0.46;
   ctx.fillStyle = Math.abs(climb) < 0.4 ? '#8ea3b5' : '#9fe0a8';
@@ -382,9 +382,4 @@ export function drawPanel(ctx, s, t) {
   ctx.fillText('SCORE ' + String(Math.round(s.score || 0)).padStart(4, '0'), 872, top + 104);
   ctx.fillStyle = COLORS.dim;
   ctx.fillText('TIME  ' + (s.clock || '00:00'), 872, top + 120);
-  // key legend, small, under the dials
-  ctx.fillStyle = 'rgba(150,175,195,0.55)';
-  ctx.font = '10px Helvetica, Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('W/S pitch   A/D roll   Q/E rudder   SHIFT/CTRL throttle   SPACE flare   P pause   R restart   M mute   F1 help', W / 2, H - 10);
 }

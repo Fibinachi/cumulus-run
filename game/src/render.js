@@ -14,14 +14,14 @@ export function makeCamera() {
 // The chase camera trails the aircraft in its own heading, smoothed on every value so a
 // twitchy stick never snaps the horizon around.
 export function updateCamera(cam, s, dt) {
-  const trail = 34;
+  const trail = 42;
   const shoulder = 9;   // camera sits a little to the right of the aircraft's spine
   const tx = s.x - Math.sin(s.heading) * trail + Math.cos(s.heading) * shoulder;
   const tz = s.z - Math.cos(s.heading) * trail - Math.sin(s.heading) * shoulder;
   const k = clamp(dt * 4.2, 0, 1);
   cam.x = lerp(cam.x, tx, k);
   cam.z = lerp(cam.z, tz, k);
-  cam.y = lerp(cam.y, s.y + 11, clamp(dt * 3.0, 0, 1));
+  cam.y = lerp(cam.y, s.y + 13, clamp(dt * 3.0, 0, 1));
   cam.heading = lerp(cam.heading, s.heading, clamp(dt * 3.4, 0, 1));
   cam.roll = lerp(cam.roll, s.roll * 0.55, clamp(dt * 3.0, 0, 1));
   cam.pitch = lerp(cam.pitch, s.pitch * 0.4, clamp(dt * 3.0, 0, 1));
@@ -93,72 +93,70 @@ export function paintClouds(ctx, cam) {
 // --- ground: bands of quads, far to near. Each band is sampled across the view in even screen
 // --- steps so near ground gets detail and far ground stays cheap; slope shading makes the hills
 const LOOK_DOWN = -96;   // the chase camera looks slightly down; the horizon sits high
-const BAND = 14;
-const FAR = 1500;
-const NEAR = 22;
-const SAMPLES = 84;
+const FAR = 1400;
+const NEAR = 20;
+const ROWS = 34;          // depth bands, spaced geometrically from the camera to the horizon
+const SAMPLES = 40;       // quads across each band: enough for the far tiles to read
+const SKYLINE = 1180;     // beyond this the haze hides the ground, so the pass stops here
 
-function bandSample(cam, u, depth, ch, sh, pitchPx) {
+function bandPoint(cam, u, depth, ch, sh, pitchPx) {
   const wx = cam.x + u * ch + depth * sh;
   const wz = cam.z - u * sh + depth * ch;
   const h = surfaceHeight(wx, wz);
   const zoom = FOCAL / depth;
-  return { sx: W / 2 + u * zoom, sy: H / 2 - (h - cam.y) * zoom + pitchPx, wx, wz, h, depth };
+  return { sx: W / 2 + u * zoom, sy: H / 2 - (h - cam.y) * zoom + pitchPx, wx, wz, h };
 }
 
 export function paintGround(ctx, cam) {
   const ch = Math.cos(-cam.heading), sh = Math.sin(-cam.heading);
   const pitchPx = cam.pitch * 420 + LOOK_DOWN;
-  // depth bands spaced geometrically: dense near the camera, sparse at the horizon
-  const rows = 78;
   const depths = [];
-  for (let r = 0; r <= rows; r++) depths.push(NEAR * Math.pow(FAR / NEAR, r / rows));
-  const widthAt = (d) => (W / 2 + 240) * d / FOCAL;   // enough world width to fill the view
-  for (let r = rows; r > 0; r--) {
+  for (let r = 0; r <= ROWS; r++) depths.push(NEAR * Math.pow(FAR / NEAR, r / ROWS));
+  // one row of world points at a time; the row nearer the camera is reused as the far edge of
+  // the band below it, so each band costs one new row of surfaceHeight samples
+  const widthAt = (d) => (W / 2 + 260) * d / FOCAL;
+  const rowAt = (d) => {
+    const w = widthAt(d);
+    const row = [];
+    for (let c = 0; c <= SAMPLES; c++) row.push(bandPoint(cam, -w + (2 * w * c) / SAMPLES, d, ch, sh, pitchPx));
+    return row;
+  };
+  let far = rowAt(depths[ROWS]);
+  for (let r = ROWS; r > 0; r--) {
     const d0 = depths[r - 1], d1 = depths[r];
-    const w0 = widthAt(d0);
-    const hazeT = smoothstep(350, FAR, d0);
-    const nearLit = 0.86 + 0.2 * clamp(1 - d0 / FAR, 0, 1);
-    let a = null, a2 = null;
-    for (let c = 0; c <= SAMPLES; c++) {
-      const u = -w0 + (2 * w0 * c) / SAMPLES;
-      const b = bandSample(cam, u, d0, ch, sh, pitchPx);
-      if (a) {
-        const w1 = widthAt(d1);
-        const u2 = -w1 + (2 * w1 * (c - 1)) / SAMPLES;
-        const a2b = bandSample(cam, u2, d1, ch, sh, pitchPx);
-        const b2 = bandSample(cam, -w1 + (2 * w1 * c) / SAMPLES, d1, ch, sh, pitchPx);
-        const mx = (a.wx + b.wx + a2b.wx + b2.wx) / 4;
-        const mz = (a.wz + b.wz + a2b.wz + b2.wz) / 4;
-        const mh = (a.h + b.h + a2b.h + b2.h) / 4;
-        const col = groundColour(mx, mz, mh);
-        // slope shading: a face rising away from the sun goes darker, falling catches light
-        const rise = ((a.h + b.h) / 2 - (a2b.h + b2.h) / 2) / Math.max(1, d1 - d0) * 60;
-        const sun = 0.82 + clamp(rise, -0.2, 0.26) + clamp((mh - 30) / 300, -0.04, 0.06);
-        const lit = [col[0] * sun * nearLit, col[1] * sun * nearLit, col[2] * sun * nearLit];
-        const fill = rgb(mix3(lit, HAZE, hazeT * 0.8));
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = fill;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-        ctx.lineTo(b2.sx, b2.sy);
-        ctx.lineTo(a2b.sx, a2b.sy);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        // water: a flat bright sheen on the cells that sit below the waterline
-
-      }
-      a = b;
+    const near = rowAt(d0);
+    const hazeT = smoothstep(300, FAR, d0);
+    const nearLit = 0.84 + 0.22 * clamp(1 - d0 / FAR, 0, 1);
+    if (d1 > SKYLINE) { far = near; continue; }
+    for (let c = 0; c < SAMPLES; c++) {
+      const a = near[c], b = near[c + 1], a2 = far[c], b2 = far[c + 1];
+      const mx = (a.wx + b.wx + a2.wx + b2.wx) * 0.25;
+      const my = (a.wz + b.wz + a2.wz + b2.wz) * 0.25;
+      const mh = (a.h + b.h + a2.h + b2.h) * 0.25;
+      const col = groundColour(mx, my, mh);
+      const rise = ((a.h + b.h) * 0.5 - (a2.h + b2.h) * 0.5) / Math.max(1, d1 - d0) * 60;
+      const sun = 0.82 + clamp(rise, -0.2, 0.26) + clamp((mh - 30) / 300, -0.04, 0.06);
+      const k = sun * nearLit;
+      const fill = rgb(mix3([col[0] * k, col[1] * k, col[2] * k], HAZE, hazeT * 0.82));
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.lineTo(b2.sx, b2.sy);
+      ctx.lineTo(a2.sx, a2.sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
+    far = near;
   }
 }
 
 // --- trees: billboarded low-poly cones and round crowns, painted far to near after the ground
 const TREE_CELL = 26;
-const TREE_RANGE = 900;
+const TREE_RANGE = 620;
 
 export function paintTrees(ctx, cam) {
   const list = [];
@@ -180,7 +178,7 @@ export function paintTrees(ctx, cam) {
   }
   list.sort((m, n) => n.d - m.d);
   for (const p of list) {
-    const s = clamp(p.s * p.size * 9, 1.6, 40);
+    const s = clamp(p.s * p.size * 9, 1.4, 34);
     const haze = smoothstep(120, TREE_RANGE, p.d);
     const trunk = rgb(mix3([72, 62, 46], HAZE, haze * 0.72));
     const crown = mix3([44, 96, 56], HAZE, haze * 0.72);
@@ -229,29 +227,14 @@ export function paintTrees(ctx, cam) {
   }
 }
 
-// --- runway: a paved strip drawn as depth-clipped segments so it stays correct when the
-// --- camera is over the threshold. Markings are laid on top, segment by segment.
-function cameraFront(cam) {
-  // world depth of the camera along its own heading: points nearer than this cannot be drawn
-  return cam.z * Math.cos(cam.heading) + cam.x * Math.sin(cam.heading);
-}
-
+// --- runway: a paved strip laid down in depth slabs so it stays correct when the camera is
+// --- over the threshold; markings are painted on top, slab by slab.
 export function paintRunway(ctx, cam) {
   const { x, z0, z1, width } = RUNWAY;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, W, PANEL_TOP);
   ctx.clip();
-  // a ground point relative to the runway: u across, d along (world z)
-  const seg = (xa, za, xb, zb, y, fill, skipClip) => {
-    const p1 = project(cam, xa, y, za), p2 = project(cam, xb, y, zb);
-    if (!p1 || !p2) return false;
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.lineTo(p2.x, p2.y);
-    if (skipClip) return true;
-    return true;
-  };
   // the paved surface, in 24 metre slabs, each drawn as a trapezoid leaning away from the camera
   const STEP = 24;
   for (let z = z0; z < z1; z += STEP) {
@@ -264,21 +247,6 @@ export function paintRunway(ctx, cam) {
     ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
     ctx.closePath();
     ctx.fill();
-  }
-  // mown apron either side of the strip, one slab per pass
-  for (let z = z0 - 40; z < z1 + 40; z += STEP) {
-    const zb = z + STEP;
-    for (const sgn of [-1, 1]) {
-      const xa = x + sgn * (width / 2), xb = x + sgn * (width / 2 + 30);
-      const a = project(cam, Math.min(xa, xb), 0.02, z), b = project(cam, Math.max(xa, xb), 0.02, z);
-      const c = project(cam, Math.max(xa, xb), 0.02, zb), d = project(cam, Math.min(xa, xb), 0.02, zb);
-      if (!a || !b || !c || !d) continue;
-      ctx.fillStyle = 'rgba(96,124,80,0.85)';
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
-      ctx.closePath();
-      ctx.fill();
-    }
   }
   const block = (u0, d0, w, len, colour) => {
     const a = project(cam, x + u0, 0.14, d0), b = project(cam, x + u0 + w, 0.14, d0);
@@ -301,60 +269,65 @@ export function paintRunway(ctx, cam) {
   }
   // centreline dashes
   for (let z = z0 + 34; z < z1 - 20; z += 32) block(-1.2, z, 2.4, 17, '#eceae0');
-  // designator "09" in block capitals painted onto the tarmac
-  const num = (ox, oz, w, l) => block(ox, oz, w, l, '#eceae0');
-  for (const [ox, oz, w, l] of [[-13, 22, 8, 2.2], [-13, 22, 2.2, 6], [-13, 26, 8, 2.2], [-7.2, 27, 2.2, 6], [-13, 32, 8, 2.2]]) num(ox, oz, w, l);
-  for (const [ox, oz, w, l] of [[2, 22, 2.2, 12], [8.8, 22, 2.2, 12], [2, 22, 9, 2.2], [2, 31.8, 9, 2.2]]) num(ox, oz, w, l);
-  // aiming point bars: two heavy blocks a third of the way down, the classic visual reference
-  block(-7.5, z0 + 150, 5, 26, '#eceae0');
-  block(2.5, z0 + 150, 5, 26, '#eceae0');
-  // far threshold: the "27" designator and piano keys at the north end
-  for (let i = 0; i < 9; i++) {
-    if (i === 4) continue;
-    const off = -width / 2 + 5 + i * ((width - 10) / 9);
-    block(off, z1 - 18, 2.4, 13, '#e3e0d5');
-  }
-  for (const [ox, oz, w, l] of [[-13, z1 - 54, 8, 2.2], [-13, z1 - 54, 2.2, 6], [-13, z1 - 50, 8, 2.2], [-7.2, z1 - 49, 2.2, 6], [-13, z1 - 44, 8, 2.2]]) block(ox, oz, w, l, '#e3e0d5');
-  for (const [ox, oz, w, l] of [[2, z1 - 54, 2.2, 12], [8.8, z1 - 54, 2.2, 12], [2, z1 - 54, 9, 2.2], [2, z1 - 44.2, 9, 2.2]]) block(ox, oz, w, l, '#e3e0d5');
+  // runway designators, drawn as seven-segment strokes so they need no font. The strip runs
+  // north, so the near end is 36 and the far end (landing the other way) is 18.
+  const SEG = {
+    0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd',
+    6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
+  };
+  // `flip` turns the glyph so it reads the way a pilot rolling down the strip sees it
+  const digit = (n, ox, oz, w, h, t, shade, flip) => {
+    const on = SEG[n];
+    const bar = (bx, bz, bw, bl) => block(ox + bx, oz + (flip ? h - bz - bl : bz), bw, bl, shade);
+    if (on.includes('a')) bar(w * 0.18, 0, w * 0.64, t);
+    if (on.includes('b')) bar(w - t, t * 0.6, t, h * 0.42);
+    if (on.includes('c')) bar(w - t, h * 0.52, t, h * 0.42);
+    if (on.includes('d')) bar(w * 0.18, h - t, w * 0.64, t);
+    if (on.includes('e')) bar(0, h * 0.52, t, h * 0.42);
+    if (on.includes('f')) bar(0, t * 0.6, t, h * 0.42);
+    if (on.includes('g')) bar(w * 0.18, h * 0.5 - t * 0.5, w * 0.64, t);
+  };
+  const designator = (a, b, dz, shade) => {
+    digit(a, -15, dz, 12, 24, 3.2, shade, false);
+    digit(b, 0, dz, 12, 24, 3.2, shade, false);
+  };
+  designator(3, 6, z0 + 62, '#f2efe4');
+  designator(1, 8, z1 - 40, '#e8e5da');
+  // the two heavy aiming point bars a third of the way down, the classic visual reference
+  block(-8.5, z0 + 152, 6.5, 30, '#f2efe4');
+  block(2, z0 + 152, 6.5, 30, '#f2efe4');
   // touchdown zebras past the numbers
   for (let i = 0; i < 5; i++) {
     const off = -width / 2 + 6 + i * 6.2;
     block(off, z0 + 50, 3.2, 9, '#e8e5da');
     block(off, z0 + 64, 3.2, 9, '#e8e5da');
   }
-  // approach lights: three ranks across the near end, small lamps that glow close up
+  // lamps: three ranks of approach lights off the near end, then edge lights down both sides
+  const lamp = (lx, lz, y, size, halo) => {
+    const p = project(cam, lx, y, lz);
+    if (!p || p.d > 760) return;
+    const r = clamp(p.s * size, 0.5, 2.4);
+    if (halo && p.d < 380) {
+      const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.4);
+      glow.addColorStop(0, 'rgba(255,244,206,0.5)');
+      glow.addColorStop(1, 'rgba(255,230,170,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = halo ? '#fff2c8' : 'rgba(255,238,200,0.85)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
   for (let i = -5; i <= 5; i++) {
-    const lx = x + i * 5.4;
-    for (const [lz, row] of [[z0 - 9, 0], [z0 - 20, 1], [z0 - 33, 2]]) {
-      const p = project(cam, lx, 1.2, lz);
-      if (!p || p.d > 800) continue;
-      const r = clamp(p.s * 0.3, 0.6, 2.4);
-      if (p.d < 360) {
-        const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.4);
-        glow.addColorStop(0, 'rgba(255,244,206,0.5)');
-        glow.addColorStop(1, 'rgba(255,230,170,0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r * 3.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = row === 1 ? '#fff6da' : '#ffeeb8';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    lamp(x + i * 5.4, z0 - 9, 1.2, 0.3, true);
+    lamp(x + i * 5.4, z0 - 21, 1.2, 0.28, true);
   }
-  // runway edge lights marching down both sides
-  for (let z = z0; z < z1; z += 30) {
-    for (const sgn of [-1, 1]) {
-      const p = project(cam, x + sgn * (width / 2 + 1.4), 0.9, z);
-      if (!p || p.d > 700) continue;
-      const r = clamp(p.s * 0.22, 0.5, 1.8);
-      ctx.fillStyle = 'rgba(255,238,200,0.9)';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  for (let z = z0; z < z1; z += 24) {
+    lamp(x - width / 2 - 1.4, z, 0.9, 0.22, false);
+    lamp(x + width / 2 + 1.4, z, 0.9, 0.22, false);
   }
   ctx.restore();
 }
@@ -415,24 +388,4 @@ export function paintGates(ctx, cam, gates, t) {
       ctx.fillText(label, p.x, p.y - r - 17);
     }
   }
-}
-
-/** The ridge waypoint: a mast with a pennant, used by the survey mission. */
-export function paintWaypoint(ctx, cam, wp) {
-  const p = project(cam, wp.x, surfaceHeight(wp.x, wp.z) + 7, wp.z);
-  if (!p) return;
-  const h = clamp(p.s * 9, 4, 60);
-  ctx.strokeStyle = '#2a3138';
-  ctx.lineWidth = Math.max(1, h * 0.1);
-  ctx.beginPath();
-  ctx.moveTo(p.x, p.y);
-  ctx.lineTo(p.x, p.y - h);
-  ctx.stroke();
-  ctx.fillStyle = '#e9a63a';
-  ctx.beginPath();
-  ctx.moveTo(p.x, p.y - h);
-  ctx.lineTo(p.x + h * 0.55, p.y - h * 0.8);
-  ctx.lineTo(p.x, p.y - h * 0.62);
-  ctx.closePath();
-  ctx.fill();
 }

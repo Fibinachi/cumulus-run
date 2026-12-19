@@ -69,7 +69,8 @@ export function drawHud(ctx, s, m, t) {
   ctx.font = 'bold 13px Helvetica, Arial, sans-serif';
   ctx.fillStyle = COLORS.ink;
   ctx.fillText(m ? m.objective : '', 32, 116);
-  if (m && m.distance !== undefined) {
+  const onDeck = s.onGround && m && m.gates.every((g) => g.passed);
+  if (m && m.distance !== undefined && !onDeck) {
     ctx.fillStyle = COLORS.cyan;
     ctx.fillText('NEXT  ' + Math.round(m.distance) + ' m   ' + (m.nextLabel || ''), 32, 134);
   }
