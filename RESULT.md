@@ -79,14 +79,14 @@ touchdown frame.
 
 ## Commits
 
-Six commits. The last commit that changes the game itself is
+Six commits (the seventh and last, which touches only this file, carries the report). The last commit
+that changes the game or its screenshots is the one to read the build from:
 
     f623a8a1fce9756d5be4b1c39de94b1ff310d6fa
     "Centre the chase camera on the airframe, anchor the sprite to its projection, correct runway designators"
 
-and the commit that adds this report sits on top of it. `git rev-parse HEAD` at hand-off is
-
-    323a2a2f5daca7d68d2f0519e3b2ef57c5e5e251
+The hand-off commit, `git rev-parse HEAD`, adds only RESULT.md on top of that tree. Its sha cannot be
+written inside itself, so run `git log --oneline -1` to see it.
 
 Everything in `BRIEF.md` is done. Nothing is known to be unfinished. Not attempted by instruction:
 no `git push`, no make.fun submit.
