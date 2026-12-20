@@ -74,7 +74,7 @@ export function surfaceHeight(x, z) {
 export function fieldPatch(x, z) {
   const u = x * 0.9 + z * 0.44;
   const v = -x * 0.44 + z * 0.9;
-  const cell = 190;
+  const cell = 132;
   const i = Math.floor(u / cell);
   const j = Math.floor(v / cell);
   const fu = u - i * cell;
@@ -82,7 +82,7 @@ export function fieldPatch(x, z) {
   const edge = Math.min(fu, cell - fu, fv, cell - fv);
   const kind = Math.floor(hash2(i, j) * 8);
   // a sub-row of the field gets a slightly different crop, like strips of ploughing
-  const strip = hash2(i * 2.3, j * 1.7) > 0.55 ? Math.floor((fv / cell) * 5) % 2 : 0;
+  const strip = hash2(i * 2.3, j * 1.7) > 0.45 ? Math.floor((fv / cell) * 6) % 2 : 0;
   return { kind, edge, strip, key: i * 131.1 + j * 71.7 };
 }
 
@@ -108,13 +108,13 @@ export function groundColour(x, z, h) {
   const p = fieldPatch(x, z);
   const base = FIELD_COLOURS[p.kind];
   const shade = 0.92 + p.strip * 0.12;
-  if (p.edge < 3.5) return [HEDGE[0] * shade, HEDGE[1] * shade, HEDGE[2] * shade];
+  if (p.edge < 4.2) return [HEDGE[0] * shade, HEDGE[1] * shade, HEDGE[2] * shade];
   // the mown apron around the strip: pasture with mower stripes, so the near ground beside the
   // runway reads as tended grass instead of one flat slab of green
   const across = smoothstep(190, 34, Math.abs(x - RUNWAY.x));
   const along = smoothstep(RUNWAY.z0 - 190, RUNWAY.z0 - 50, z) * smoothstep(RUNWAY.z1 + 190, RUNWAY.z1 + 50, z);
   if (across * along > 0.35) {
-    const mow = Math.sin((z + x * 0.35) / 11) > 0 ? 1 : 0.86;
+    const mow = Math.sin((z + x * 0.35) / 7.5) > 0 ? 1 : 0.83;
     return [100 * mow, 190 * mow, 48 * mow];
   }
   // the river valley, the sand and the bare rock on the high ridge read as their own ground

@@ -166,8 +166,8 @@ export function paintClouds(ctx, cam, l) {
 // --- ground: bands of quads, far to near, each shaded from the surface normal and the sun -----
 const FAR = 1500;
 const NEAR = 20;
-const ROWS = 36;          // depth bands, spaced geometrically from the camera to the horizon
-const SAMPLES = 44;       // quads across each band: enough for the far tiles to read
+const ROWS = 54;          // depth bands, spaced geometrically from the camera to the horizon
+const SAMPLES = 76;       // quads across each band: enough for the far tiles to read
 
 function bandPoint(cam, u, depth, ch, sh, pitchPx) {
   const wx = cam.x + u * ch + depth * sh;
